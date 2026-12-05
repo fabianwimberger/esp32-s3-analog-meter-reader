@@ -1,0 +1,34 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":dependencyDashboard"],
+  "description": "Weekly, review-only updates. Nothing merges on its own: minor, patch, digest and lockfile updates arrive as one grouped pull request per week, a major update keeps its own.",
+  "timezone": "Europe/Vienna",
+  "schedule": ["before 6am on monday"],
+  "minimumReleaseAge": "3 days",
+  "labels": ["dependencies"],
+  "automerge": false,
+  "prConcurrentLimit": 5,
+  "semanticCommits": "enabled",
+  "semanticCommitType": "deps",
+  "semanticCommitScope": null,
+  "lockFileMaintenance": {
+    "enabled": true
+  },
+  "packageRules": [
+    {
+      "description": "One grouped pull request for minor, patch, digest and lockfile updates; majors stay separate",
+      "matchUpdateTypes": ["minor", "patch", "pin", "pinDigest", "digest", "lockFileMaintenance"],
+      "groupName": "minor and patch updates"
+    },
+    {
+      "description": "Every dependency update commits as deps:, whatever a manager's own preset would choose",
+      "matchDatasources": ["*"],
+      "semanticCommitType": "deps"
+    },
+    {
+      "description": "Workflow changes commit as ci:",
+      "matchFileNames": [".gitea/workflows/**", ".github/workflows/**"],
+      "semanticCommitType": "ci"
+    }
+  ]
+}

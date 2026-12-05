@@ -1,0 +1,100 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v6.1.1
+          target: esp32s3
+          path: 'firmware'
+          command: idf.py -DBOARD=xiao_s3_sense build
+
+      - name: Collect release artifacts
+        run: |
+          mkdir -p dist
+          cp firmware/build/esp32-s3-meter.bin dist/
+          cp firmware/build/bootloader/bootloader.bin dist/
+          cp firmware/build/partition_table/partition-table.bin dist/
+          cp firmware/build/ota_data_initial.bin dist/
+          cp models/models/digits/output/gendigits_0003_s2_q.tflite dist/
+          cp models/models/dials/output/gendials2_s2_q.tflite dist/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: dist/*
+
+  draft-release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          draft: true
+          name: ${{ github.ref_name }}
+          body: |
+            <!-- fill in before publishing -->
+
+            ## Fixes
+
+            ## Features
+
+            ## Dependencies
+
+            ## Documentation & Links
+
+            - [Docs](https://fabianwimberger.github.io/esp32-s3-analog-meter-reader/)
+            - [Web installer](https://fabianwimberger.github.io/esp32-s3-analog-meter-reader/install/)
+          files: dist/*
+
+  pages:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - run: pip install mkdocs-material==9.7.7 mkdocs==1.6.1
+      - run: mkdocs build --strict -f firmware/mkdocs.yml -d ../site
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: site/install
+
+      - name: Stamp the installer manifest with the release version
+        run: sed -i 's/"version": "dev"/"version": "${{ github.ref_name }}"/' site/install/manifest.json
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v5

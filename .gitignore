@@ -1,0 +1,8 @@
+# screenshots and local tooling state
+.openchamber/
+.claude/
+.ruff_cache/
+
+# dataset views and collected crops: local, large, reproducible
+datasets/**
+!datasets/README.md
