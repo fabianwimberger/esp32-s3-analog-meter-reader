@@ -1,0 +1,60 @@
+CONFIG_IDF_TARGET="esp32s3"
+
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+# Two app slots exist for OTA; without this the spare slot is written but
+# the bootloader never rolls back an image that fails to come up, which is
+# what main.c's esp_ota_mark_app_valid_cancel_rollback() expects.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# XIAO ESP32-S3 Sense: ESP32-S3R8, 8MB flash, 8MB Octal-SPI PSRAM.
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+# Quad I/O: model weights stream from flash on every inference.
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+# Full clock (IDF defaults to 160 MHz): inference and JPEG decode are
+# CPU-bound, and the chip idles between reads anyway.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+
+# The Sense's USB-C port is the chip's USB-Serial/JTAG: console and Improv
+# WiFi provisioning share it (UART0's pins are D6/D7).
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# Optimize the app for size: two OTA slots have to fit, and flash is the
+# scarce resource (see partitions.csv).
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# The OV3660 is the only supported sensor; the other drivers are dead weight.
+CONFIG_OV7670_SUPPORT=n
+CONFIG_OV7725_SUPPORT=n
+CONFIG_NT99141_SUPPORT=n
+CONFIG_OV2640_SUPPORT=n
+CONFIG_OV5640_SUPPORT=n
+CONFIG_GC2145_SUPPORT=n
+CONFIG_GC032A_SUPPORT=n
+CONFIG_GC0308_SUPPORT=n
+CONFIG_BF3005_SUPPORT=n
+CONFIG_BF20A6_SUPPORT=n
+CONFIG_SC101IOT_SUPPORT=n
+CONFIG_SC030IOT_SUPPORT=n
+CONFIG_SC031GS_SUPPORT=n
+CONFIG_HM1055_SUPPORT=n
+CONFIG_HM0360_SUPPORT=n
+CONFIG_MEGA_CCM_SUPPORT=n
+
+# MQTT is only ever used over plain TCP (mqtt://, see net_mqtt.c), so the
+# TLS/WebSocket transports would be dead code. (esp-tls, and with it the
+# mbedtls stack, is linked regardless: tcp_transport requires it.)
+CONFIG_MQTT_TRANSPORT_SSL=n
+CONFIG_MQTT_TRANSPORT_WEBSOCKET=n
+CONFIG_MQTT_TRANSPORT_WEBSOCKET_SECURE=n
+
+# Model weights are read from flash through the data cache. At 32 KB one
+# conv layer's weights (~37 KB) no longer fit, so every
+# output pixel refetched them: ~600 ms per window.
+CONFIG_ESP32S3_DATA_CACHE_64KB=y
+CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y

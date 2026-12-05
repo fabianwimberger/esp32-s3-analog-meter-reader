@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>esp32-s3-meter setup</title>
+<style>
+  body { font-family: sans-serif; max-width: 420px; margin: 40px auto; padding: 0 16px; }
+  label { display: block; margin-top: 12px; font-weight: bold; }
+  input { width: 100%; padding: 8px; box-sizing: border-box; font-size: 1em; }
+  button { margin-top: 20px; padding: 10px 16px; font-size: 1em; }
+  .error { color: #b00020; margin-top: 12px; }
+  .hint { color: #666; font-size: 0.85em; font-weight: normal; }
+</style>
+</head>
+<body>
+<h1>esp32-s3-meter setup</h1>
+<p>This device isn't connected to a network. Enter your WiFi details.
+You can also set an admin password to protect its web interface, or leave
+it empty to keep the device open on your network.</p>
+<form id="f">
+  <label>WiFi network <span class="hint" id="scan-hint">(searching...)</span></label>
+  <input name="ssid" list="networks" required maxlength="32" autocomplete="off">
+  <datalist id="networks"></datalist>
+
+  <label>WiFi password</label>
+  <input name="wifi_password" type="password" maxlength="64">
+
+  <label>Admin password <span class="hint">(optional; 8-63 characters if set.
+  Leave empty for no password — the web UI is then open to anyone on your
+  network. If one is already set, leaving this empty keeps it)</span></label>
+  <input name="admin_password" type="password" minlength="8" maxlength="63">
+
+  <button type="submit">Save and restart</button>
+  <div class="error" id="err"></div>
+</form>
+<script>
+// Scanning briefly takes the radio off the setup AP's channel, so it runs
+// once on load; the field still takes any name typed in.
+fetch('/scan').then((res) => res.json()).then((networks) => {
+  const list = document.getElementById('networks');
+  for (const n of networks) {
+    const option = document.createElement('option');
+    option.value = n.ssid;
+    option.label = `${n.rssi} dBm${n.secure ? '' : ', open'}`;
+    list.appendChild(option);
+  }
+  document.getElementById('scan-hint').textContent =
+    networks.length ? '(pick from the list or type a name)' : '(none found, type the name)';
+}).catch(() => { document.getElementById('scan-hint').textContent = ''; });
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(e.target));
+  const err = document.getElementById('err');
+  err.textContent = '';
+  try {
+    const res = await fetch('/setup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    if (res.ok) {
+      document.body.innerHTML = '<h1>Saved</h1><p>The device is restarting and will connect to your WiFi network.</p>';
+    } else {
+      err.textContent = await res.text();
+    }
+  } catch (e) {
+    err.textContent = 'Request failed: ' + e;
+  }
+});
+</script>
+</body>
+</html>

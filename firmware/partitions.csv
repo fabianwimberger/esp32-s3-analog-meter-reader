@@ -1,0 +1,22 @@
+# Name,   Type, SubType, Offset,  Size, Flags
+#
+# Two equal app slots so POST /ota can write the spare one and the
+# bootloader can roll back a bad image (CONFIG_BOOTLOADER_APP_ROLLBACK_
+# ENABLE); otadata records which slot to boot. No factory: with an empty
+# otadata the bootloader boots ota_0, so the first (serial) flash lands
+# there. Changing this table itself always needs a full serial reflash.
+#
+# models holds the two uploaded models, digit at 0 (768KB) and analog at
+# 768KB (1.75MB), each one length-prefixed .tflite (16-byte header: u32 LE
+# length + padding, then the file bytes), written by POST /model/update
+# and mmapped at boot. Both are trained on this meter's own crops. A
+# custom data subtype (0x40) keeps it distinct from NVS; it is raw blob
+# storage, not a filesystem. An invalid slot leaves its windows unread,
+# never a fallback to some other meter's model.
+# The map ends at 0x6A0000 of 8MB.
+nvs,      data, nvs,     ,        0x8000,
+otadata,  data, ota,     ,        0x2000,
+phy_init, data, phy,     ,        0x1000,
+ota_0,    app,  ota_0,   ,        2M,
+ota_1,    app,  ota_1,   ,        2M,
+models,   data, 0x40,    ,        2560K,
