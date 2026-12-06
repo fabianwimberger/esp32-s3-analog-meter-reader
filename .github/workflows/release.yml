@@ -97,7 +97,8 @@ jobs:
           path: site/install
 
       - name: Stamp the installer manifest with the release version
-        run: sed -i 's/"version": "dev"/"version": "${{ inputs.version || github.ref_name }}"/' site/install/manifest.json
+        run: |
+          sed -i 's/"version": "dev"/"version": "${{ inputs.version || github.ref_name }}"/' site/install/manifest.json
 
       - uses: actions/upload-pages-artifact@v5
         with:
