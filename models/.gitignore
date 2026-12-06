@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# generated, not source data
+models/*/data/processed/
+*.h5
+*.keras
+*.pt
+saved_model/
+
+# keep exported tflite artifacts out of git by default; commit specific ones deliberately
+*.tflite

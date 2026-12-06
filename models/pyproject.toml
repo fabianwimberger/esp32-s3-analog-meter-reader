@@ -1,0 +1,30 @@
+[project]
+name = "watermeter-models"
+version = "0.1.0"
+description = "Synthetic data generators and int8 TFLite training pipelines for the ESP32-S3 meter reader"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    # Training and export run on torch; use the ROCm build on a GPU host, e.g.
+    # uv pip install torch --index-url https://download.pytorch.org/whl/rocm7.0
+    "torch",
+    "litert-torch",
+    "numpy",
+    "pillow",
+    "scipy",
+    "pandas",
+    "ai-edge-litert",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "ruff",
+]
+
+[tool.ruff]
+line-length = 100
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
