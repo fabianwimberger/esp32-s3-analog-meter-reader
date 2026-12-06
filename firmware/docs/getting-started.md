@@ -80,6 +80,8 @@ full-width live view (the camera wakes with the LEDs on, 3 fps):
    value, 1000× down to 0.1×; they must be consecutive), *Add digit*,
    drag a box around that wheel, fine-tune with the − / + buttons. The
    windows order themselves by factor and the decimal point follows.
+
+   ![Setup wizard marking digit wheels and analog dials at 2x sensor zoom](images/setup-digits.png)
 3. **Dials** — analog sub-dials only: *Add dial*, drag from the pivot to
    the rim. Set the scale optically: *Add point*, click marks on the dial
    whose values you know (two or more), type each value and *Apply scale*.
@@ -101,6 +103,8 @@ full-width live view (the camera wakes with the LEDs on, 3 fps):
    browser lands directly on Overview without waking the camera; the
    **Setup** button in the top bar returns to the wizard.
 
+   ![Overview page showing a live water meter reading](images/overview.png)
+
 If a reading fails, it's almost always a window needing re-marking —
 see [Troubleshooting](troubleshooting.md).
 
@@ -112,6 +116,8 @@ connects, publishes the Home Assistant discovery configs, and then a
 reading every 60 seconds. No entry needed on the Home Assistant side —
 it shows up as the `watermeter` device, and an existing AI-on-the-edge
 meter with that identity keeps its entities.
+
+![Connect page with standalone MQTT enabled and optional TFTP disabled](images/connect-mqtt.png)
 
 ## What's next
 

@@ -3,6 +3,8 @@
 
 # esp32-s3-analog-meter-reader
 
+![Overview page showing a live water meter reading with 5 digit wheels and 4 analog dials](firmware/docs/images/overview.png)
+
 On-device analog and digital utility meter reader for the ESP32-S3, using small int8 CNNs trained on procedurally generated meter data and publishing straight to MQTT and Home Assistant.
 
 ## Background
@@ -51,7 +53,12 @@ Once connected, open `http://<device-ip>/`:
 1. **Upload models** (Connect → Maintenance mode → Model update): upload [gendigits_0003_s2_q.tflite](models/models/digits/output/gendigits_0003_s2_q.tflite) into the **digit** slot and [gendials2_s2_q.tflite](models/models/dials/output/gendials2_s2_q.tflite) into the **analog** slot.
 2. **Aim, rotate, and zoom** (Step 1): toggle LEDs to check glare, rotate/mirror until upright, and raise **Sensor zoom** so only the digits and dials fill the frame (`2×` works well on typical water meters).
 3. **Mark digits and dials** (Steps 2–3): draw a box around each digit wheel and each analog dial, set each dial's scale optically with **Add point**, then verify with **Test read** (Step 4).
+
+   ![Setup wizard marking digit wheels and analog dials at 2x sensor zoom](firmware/docs/images/setup-digits.png)
+
 4. **Enable MQTT** (Step 6): enter your MQTT broker host/port, pick the meter type, leave TFTP disabled for standalone operation, and save. Opening `http://<device-ip>/` afterwards lands directly on **Overview**.
+
+   ![Connect page with standalone MQTT enabled and optional TFTP disabled](firmware/docs/images/connect-mqtt.png)
 
 To regenerate the synthetic datasets and retrain the models on a GPU:
 
