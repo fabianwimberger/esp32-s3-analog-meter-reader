@@ -1,0 +1,42 @@
+site_name: esp32-s3-analog-meter-reader
+site_description: Reads analog and digital utility meters on-device with an ESP32-S3 camera and small CNNs.
+site_url: https://fabianwimberger.github.io/esp32-s3-analog-meter-reader/
+repo_url: https://github.com/fabianwimberger/esp32-s3-analog-meter-reader
+repo_name: fabianwimberger/esp32-s3-analog-meter-reader
+edit_uri: edit/main/firmware/docs/
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - content.code.copy
+
+nav:
+  - Home: index.md
+  - Getting Started: getting-started.md
+  - Hardware: hardware.md
+  - Configuration: configuration.md
+  - Architecture: architecture.md
+  - Troubleshooting: troubleshooting.md
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - toc:
+      permalink: true

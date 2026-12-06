@@ -1,0 +1,16 @@
+{
+  "name": "esp32-s3-meter",
+  "version": "dev",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        { "path": "bootloader.bin", "offset": 0 },
+        { "path": "partition-table.bin", "offset": 32768 },
+        { "path": "ota_data_initial.bin", "offset": 69632 },
+        { "path": "esp32-s3-meter.bin", "offset": 131072 }
+      ]
+    }
+  ]
+}

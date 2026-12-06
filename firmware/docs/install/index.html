@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>esp32-s3-meter web installer</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>
+  body { font-family: sans-serif; max-width: 520px; margin: 60px auto; padding: 0 16px; text-align: center; }
+  esp-web-install-button { display: block; margin-top: 24px; }
+  button { padding: 10px 20px; font-size: 1em; }
+  .hint { color: #666; font-size: 0.9em; text-align: left; margin-top: 32px; }
+</style>
+</head>
+<body>
+<h1>esp32-s3-meter</h1>
+<p>Flash the latest release straight from your browser over USB &mdash;
+no ESP-IDF install needed. The installer then asks for your WiFi and
+opens the device's web UI. Requires Chrome or Edge on desktop (Web
+Serial isn't supported elsewhere).</p>
+
+<esp-web-install-button manifest="./manifest.json">
+  <button slot="activate">Connect and install</button>
+  <span slot="unsupported">Your browser doesn't support Web Serial. Use Chrome or Edge on desktop.</span>
+  <span slot="not-allowed">This page must be served over HTTPS to flash a device.</span>
+</esp-web-install-button>
+
+<div class="hint">
+  <p>This flashes the board from scratch (erases first), which is only
+  correct for a first-time install or recovering a device. Once running,
+  prefer updating over the network via the device's own web UI
+  (<code>POST /ota</code>) instead of re-flashing over USB &mdash;
+  see the <a href="../configuration/#firmware-update-ota">Configuration</a>
+  docs.</p>
+  <p>Reference hardware: <a href="https://www.seeedstudio.com/XIAO-ESP32S3-Sense-p-5639.html">Seeed XIAO ESP32-S3 Sense</a>.
+  See the full <a href="..">documentation</a> for setup after flashing.</p>
+</div>
+</body>
+</html>
