@@ -1,7 +1,7 @@
 # Getting Started
 
 !!! tip "Don't want to install ESP-IDF?"
-    The [browser-based web installer](install/) flashes the latest
+    The [browser-based web installer](install/index.html) flashes the latest
     release straight from Chrome or Edge over USB and then asks for
     your WiFi — skip to [step 4](#4-point-the-camera-and-mark-what-to-read)
     once it's done.
