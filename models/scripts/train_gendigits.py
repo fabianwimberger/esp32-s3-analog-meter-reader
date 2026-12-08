@@ -26,8 +26,7 @@ import numpy as np
 import torch
 from torch import nn
 
-MODELS_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(MODELS_ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from common.cli import train_arg_parser
 from common.data import digit_leading_char_label, list_labeled_paths, load_images
@@ -58,6 +57,7 @@ log = logging.getLogger("gendigits.train")
 
 INPUT_SHAPE = (48, 30, 3)  # NHWC firmware contract (height, width, channels)
 MODEL_TYPE = "gendigits"
+MODELS_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT_DIR = MODELS_ROOT / "models" / "digits" / "output"
 DEFAULT_DATA_DIR = MODELS_ROOT.parent / "datasets" / "digits" / "generated"
 

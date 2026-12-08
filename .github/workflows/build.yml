@@ -2,7 +2,9 @@ name: build
 
 on:
   push:
+    branches: [main, develop]
   pull_request:
+    branches: [main, develop]
   workflow_dispatch:
 
 permissions:
@@ -11,6 +13,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       matrix:
         board: [xiao_s3_sense]
@@ -35,6 +38,7 @@ jobs:
 
   host-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     container:
       image: espressif/idf:v6.1
     steps:
@@ -50,6 +54,7 @@ jobs:
 
   docs:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
@@ -59,3 +64,33 @@ jobs:
 
       - run: pip install mkdocs-material==9.7.7 mkdocs==1.6.1
       - run: mkdocs build --strict -f firmware/mkdocs.yml -d ../site
+
+  models-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - run: pip install ruff
+      - name: Lint models
+        working-directory: models
+        run: ruff check .
+
+  ci:
+    name: ci
+    if: always()
+    needs: [build, host-tests, docs, models-lint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to pass
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          case " $RESULTS " in
+            *" failure "*|*" cancelled "*) echo "A required job did not pass: $RESULTS"; exit 1 ;;
+          esac
