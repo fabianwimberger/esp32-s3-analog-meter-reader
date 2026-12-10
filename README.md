@@ -13,7 +13,7 @@ This project is inspired by [AI-on-the-edge-device](https://github.com/jomjol/AI
 
 - **ESP32-S3 native.** Built on ESP-IDF v6.1 for the [Seeed XIAO ESP32-S3 Sense](https://www.seeedstudio.com/XIAO-ESP32S3-Sense-p-5639.html) and its OV3660 camera. A matching 3D-printable [analog meter holder](https://3d.fabianwimberger.at/analog-meter-holder/) takes the board and three illumination LEDs.
 - **No SD card.** Settings live in NVS, the web UI is embedded in firmware, and the digit and dial `.tflite` models stream into a dedicated flash partition over HTTP.
-- **Generated training data.** Both shipped int8 models (`gendigits` and `gendials2`) train purely on procedurally rendered digit wheels and analog dials, so the repository carries no collected real-meter photos.
+- **Generated training data.** Both shipped int8 models (`gendigits` and `gendials3`) train purely on procedurally rendered digit wheels and analog dials, so the repository carries no collected real-meter photos.
 - **Standalone MQTT operation.** Reads publish every 60 seconds to MQTT with Home Assistant autodiscovery, with no TFTP server or companion host required (TFTP image archiving is optional and off by default).
 - **Strong copyleft.** Licensed under GNU GPL v3 or later.
 
@@ -50,7 +50,7 @@ python tools/provision.py --port /dev/ttyACM0
 
 Once connected, open `http://<device-ip>/`:
 
-1. **Upload models** (Connect → Maintenance mode → Model update): upload [gendigits_0003_s2_q.tflite](models/models/digits/output/gendigits_0003_s2_q.tflite) into the **digit** slot and [gendials2_s2_q.tflite](models/models/dials/output/gendials2_s2_q.tflite) into the **analog** slot.
+1. **Upload models** (Connect → Maintenance mode → Model update): upload [gendigits_0005_s2_q.tflite](models/models/digits/output/gendigits_0005_s2_q.tflite) into the **digit** slot and [gendials3_s2_q.tflite](models/models/dials/output/gendials3_s2_q.tflite) into the **analog** slot.
 2. **Aim, rotate, and zoom** (Step 1): toggle LEDs to check glare, rotate/mirror until upright, and raise **Sensor zoom** so only the digits and dials fill the frame (`2×` works well on typical water meters).
 3. **Mark digits and dials** (Steps 2–3): draw a box around each digit wheel and each analog dial, set each dial's scale optically with **Add point**, then verify with **Test read** (Step 4).
 

@@ -16,11 +16,11 @@ NB_CLASSES = 11  # digits 0-9 plus class 10 for NaN (no digit visible)
 
 
 def _block(in_channels: int, out_channels: int) -> nn.Sequential:
-    # Keras order, kept as it was: conv -> relu -> BatchNorm -> pool -> dropout.
+    # Conv -> BatchNorm -> ReLU allows folding BN into Conv weights at export time.
     return nn.Sequential(
         nn.Conv2d(in_channels, out_channels, 3, padding=1, bias=False),
-        nn.ReLU(inplace=True),
         nn.BatchNorm2d(out_channels, eps=1e-3, momentum=0.01),
+        nn.ReLU(inplace=True),
         nn.MaxPool2d(2),
         nn.Dropout(0.2),
     )

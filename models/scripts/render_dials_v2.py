@@ -42,23 +42,29 @@ CANVAS_SIZE = 256
 STEPS_PER_REV = 100
 DEG_PER_STEP = 360.0 / STEPS_PER_REV
 
-# 14 diverse dial families summing to 1.00. At 50,000 images every style has an exact
-# multiple of 100 images (20 to 80 per step), ensuring 100/100 angle coverage per style.
+# 20 diverse dial families summing to 1.00. At 100,000 images every style has an exact
+# multiple of 100 images (30 to 160 per step), ensuring 100/100 angle coverage per style.
 STYLE_WEIGHTS: tuple[tuple[str, float], ...] = (
-    ("meter_cluster_teardrop", 0.20),
-    ("utility_plastic_mixed", 0.10),
-    ("enamel_classic", 0.08),
-    ("white_on_black", 0.08),
-    ("painted_metal", 0.06),
-    ("black_on_white", 0.06),
-    ("rust_corroded", 0.06),
-    ("yellowed_dirty", 0.06),
-    ("blue_needle", 0.06),
-    ("water_spotted", 0.06),
-    ("brushed_metal", 0.05),
-    ("ticks_only_minimal", 0.05),
+    ("meter_cluster_teardrop", 0.16),
+    ("utility_plastic_mixed", 0.08),
+    ("enamel_classic", 0.06),
+    ("white_on_black", 0.06),
+    ("painted_metal", 0.05),
+    ("black_on_white", 0.05),
+    ("rust_corroded", 0.05),
+    ("yellowed_dirty", 0.05),
+    ("blue_needle", 0.05),
+    ("water_spotted", 0.05),
+    ("brushed_metal", 0.04),
+    ("ticks_only_minimal", 0.04),
     ("cropped_occluded", 0.04),
     ("ir_night_greyscale", 0.04),
+    ("brass_vintage", 0.03),
+    ("green_needle", 0.03),
+    ("orange_high_vis", 0.03),
+    ("dual_ring_gauge", 0.03),
+    ("low_contrast_fogged", 0.03),
+    ("glossy_glare_plastic", 0.03),
 )
 
 _FONT_CANDIDATES: dict[str, tuple[str, ...]] = {
@@ -316,28 +322,28 @@ def _draw_background_and_face(
     angle_map = np.arctan2(dy, dx)
 
     dark_face = effective_style == "white_on_black" or (
-        effective_style in ("ticks_only_minimal", "cropped_occluded", "water_spotted")
-        and rng.random() < 0.28
+        effective_style in ("ticks_only_minimal", "cropped_occluded", "water_spotted", "orange_high_vis")
+        and rng.random() < 0.30
     )
 
     # Choose base face material
-    if effective_style in ("meter_cluster_teardrop", "utility_plastic_mixed"):
+    if effective_style in ("meter_cluster_teardrop", "utility_plastic_mixed", "glossy_glare_plastic"):
         material = "printed_plastic"
-    elif effective_style == "enamel_classic":
+    elif effective_style in ("enamel_classic", "dual_ring_gauge"):
         material = "enamel"
     elif effective_style == "painted_metal":
         material = "painted_metal"
-    elif effective_style == "brushed_metal":
+    elif effective_style in ("brushed_metal", "brass_vintage"):
         material = "brushed_metal"
     elif effective_style == "rust_corroded":
         material = "rust"
-    elif effective_style == "yellowed_dirty":
+    elif effective_style in ("yellowed_dirty", "low_contrast_fogged"):
         material = "yellowed"
     elif effective_style == "white_on_black":
         material = str(rng.choice(["painted_metal", "printed_plastic", "enamel"]))
     elif effective_style == "black_on_white":
         material = str(rng.choice(["enamel", "printed_plastic", "painted_metal"]))
-    elif effective_style == "blue_needle":
+    elif effective_style in ("blue_needle", "green_needle"):
         material = str(rng.choice(["enamel", "printed_plastic", "brushed_metal", "painted_metal"]))
     else:
         material = str(
@@ -348,6 +354,10 @@ def _draw_background_and_face(
     if dark_face:
         base_d = rng.uniform(16, 54)
         plate_col = np.clip(base_d + rng.uniform(-6, 8, size=3).astype(np.float32), 10, 68)
+    elif effective_style == "brass_vintage":
+        plate_col = np.array(
+            [rng.uniform(195, 228), rng.uniform(168, 204), rng.uniform(98, 138)], dtype=np.float32
+        )
     elif material == "brushed_metal":
         base_m = rng.uniform(150, 215)
         tint = np.array([14, 6, -18], dtype=np.float32) if rng.random() < 0.25 else rng.uniform(-10, 10, size=3).astype(np.float32)
@@ -753,6 +763,14 @@ def _pick_needle_color(effective_style: str, dark_face: bool, rng: np.random.Gen
         if dark_face:
             return (rng.uniform(75, 130), rng.uniform(145, 205), rng.uniform(220, 252))
         return (rng.uniform(18, 56), rng.uniform(44, 108), rng.uniform(135, 215))
+    if effective_style == "green_needle":
+        if dark_face:
+            return (rng.uniform(55, 110), rng.uniform(195, 245), rng.uniform(95, 155))
+        return (rng.uniform(18, 62), rng.uniform(118, 182), rng.uniform(42, 95))
+    if effective_style == "orange_high_vis":
+        return (rng.uniform(225, 252), rng.uniform(86, 146), rng.uniform(14, 48))
+    if effective_style == "brass_vintage":
+        return (rng.uniform(24, 62), rng.uniform(18, 42), rng.uniform(16, 36))
     if effective_style == "black_on_white":
         v = rng.uniform(14, 48)
         return (v, v, v + rng.uniform(0, 6))
@@ -806,10 +824,36 @@ def _choose_needle_spec(
 
     if effective_style == "utility_plastic_mixed":
         shape = str(
-            rng.choice(["teardrop", "straight_tapered", "counterweight", "arrow", "bent_tip"])
+            rng.choice(
+                [
+                    "teardrop",
+                    "straight_tapered",
+                    "counterweight",
+                    "arrow",
+                    "bent_tip",
+                    "sword",
+                    "half_disc_target",
+                    "bulbous_tail",
+                    "magnet_bar",
+                ]
+            )
         )
-    elif effective_style == "enamel_classic":
-        shape = str(rng.choice(["straight_tapered", "counterweight", "arrow", "lancet", "bent_tip"]))
+    elif effective_style in ("enamel_classic", "brass_vintage", "dual_ring_gauge"):
+        shape = str(
+            rng.choice(
+                [
+                    "straight_tapered",
+                    "counterweight",
+                    "arrow",
+                    "lancet",
+                    "bent_tip",
+                    "sword",
+                    "spade_tip",
+                    "skeleton_ring",
+                    "half_disc_target",
+                ]
+            )
+        )
     else:
         shape = str(
             rng.choice(
@@ -823,22 +867,47 @@ def _choose_needle_spec(
                     "bent_tip",
                     "lancet",
                     "bar",
+                    "sword",
+                    "spade_tip",
+                    "skeleton_ring",
+                    "half_disc_target",
+                    "half_disc_target",
+                    "bulbous_tail",
+                    "bulbous_tail",
+                    "magnet_bar",
                 ]
             )
         )
 
+    all_hubs = [
+        "slotted_screw",
+        "phillips_screw",
+        "rivet",
+        "dark_cap",
+        "plain_hub",
+        "hex_nut",
+        "domed_collar",
+    ]
     if shape == "teardrop":
         hub_r = radius * rng.uniform(0.33, 0.45)
         tail_r = 0.0
-        hub_style = str(rng.choice(["plain_hub", "plain_hub", "rivet", "dark_cap"]))
+        hub_style = str(rng.choice(["plain_hub", "plain_hub", "rivet", "dark_cap", "domed_collar"]))
+    elif shape == "half_disc_target":
+        hub_r = radius * rng.uniform(0.46, 0.64)
+        tail_r = 0.0
+        hub_style = str(rng.choice(["plain_hub", "rivet", "dark_cap"]))
+    elif shape in ("bulbous_tail", "magnet_bar"):
+        hub_r = radius * rng.uniform(0.22, 0.34)
+        tail_r = radius * rng.uniform(0.44, 0.68)
+        hub_style = str(rng.choice(["plain_hub", "rivet", "dark_cap"]))
     elif shape == "counterweight":
         hub_r = radius * rng.uniform(0.15, 0.24)
         tail_r = radius * rng.uniform(0.24, 0.36)
-        hub_style = str(rng.choice(["slotted_screw", "phillips_screw", "rivet", "dark_cap", "plain_hub"]))
+        hub_style = str(rng.choice(all_hubs))
     else:
         hub_r = radius * rng.uniform(0.14, 0.25)
         tail_r = radius * rng.uniform(0.12, 0.26) if rng.random() < 0.65 else 0.0
-        hub_style = str(rng.choice(["slotted_screw", "phillips_screw", "rivet", "dark_cap", "plain_hub"]))
+        hub_style = str(rng.choice(all_hubs))
 
     return NeedleSpec(
         shape=shape,
@@ -955,6 +1024,83 @@ def _draw_needle_mask(
             pt(0.0, -base_w),
             pt(-tail, -base_w * 1.1),
         ]
+    elif spec.shape == "sword":
+        # Broad dauphine/sword blade widest near 22% along the shaft
+        blade_w = hr * rng.uniform(0.55, 0.85)
+        shoulder = L * rng.uniform(0.18, 0.30)
+        verts = [
+            pt(-tail, hr * 0.28),
+            pt(shoulder, blade_w),
+            pt(L, 0.9),
+            pt(L, -0.9),
+            pt(shoulder, -blade_w),
+            pt(-tail, -hr * 0.28),
+        ]
+    elif spec.shape == "spade_tip":
+        # Slender shaft with a diamond/spade flare near the distal tip
+        shaft_w = hr * rng.uniform(0.20, 0.32)
+        spade_a = L * rng.uniform(0.56, 0.68)
+        spade_mid = L * rng.uniform(0.74, 0.84)
+        spade_w = shaft_w * rng.uniform(2.2, 3.1)
+        verts = [
+            pt(-tail, shaft_w * 1.15),
+            pt(spade_a, shaft_w),
+            pt(spade_mid, spade_w),
+            pt(L, 0.9),
+            pt(L, -0.9),
+            pt(spade_mid, -spade_w),
+            pt(spade_a, -shaft_w),
+            pt(-tail, -shaft_w * 1.15),
+        ]
+    elif spec.shape == "skeleton_ring":
+        # Tapered pointer with an open circular ring window along the shaft
+        base_w = hr * rng.uniform(0.36, 0.56)
+        tip_w = rng.uniform(1.1, 2.2)
+        verts = [
+            pt(-tail, base_w * 0.95),
+            pt(0.0, base_w),
+            pt(L, tip_w),
+            pt(L, -tip_w),
+            pt(0.0, -base_w),
+            pt(-tail, -base_w * 0.95),
+        ]
+    elif spec.shape == "half_disc_target":
+        # Rotary inductive/optical pulse target: circular disc with small protruding arrow tip
+        tip_w = rng.uniform(1.2, 2.4)
+        base_w = hr * rng.uniform(0.32, 0.50)
+        verts = [
+            pt(hr * 0.4, base_w),
+            pt(L, tip_w),
+            pt(L, -tip_w),
+            pt(hr * 0.4, -base_w),
+        ]
+    elif spec.shape == "bulbous_tail":
+        # Chunky 3D plastic pointer with a large bulbous tail cylinder visually wider than the tip
+        base_w = hr * rng.uniform(0.55, 0.82)
+        tip_w = rng.uniform(1.4, 3.0)
+        verts = [
+            pt(-tail * 0.80, base_w * 1.15),
+            pt(0.0, base_w),
+            pt(L, tip_w),
+            pt(L, -tip_w),
+            pt(0.0, -base_w),
+            pt(-tail * 0.80, -base_w * 1.15),
+        ]
+    elif spec.shape == "magnet_bar":
+        # Tapered arrow pointer carrying a wide rectangular inductive magnet bar on the tail
+        base_w = hr * rng.uniform(0.70, 1.05)
+        tip_w = rng.uniform(1.2, 2.6)
+        tail_w = base_w * rng.uniform(1.15, 1.45)
+        verts = [
+            pt(-tail, tail_w),
+            pt(-tail * 0.10, tail_w),
+            pt(0.0, base_w),
+            pt(L, tip_w),
+            pt(L, -tip_w),
+            pt(0.0, -base_w),
+            pt(-tail * 0.10, -tail_w),
+            pt(-tail, -tail_w),
+        ]
     else:  # bar
         bar_w = hr * rng.uniform(0.28, 0.44)
         verts = [
@@ -965,6 +1111,18 @@ def _draw_needle_mask(
         ]
 
     cv2.fillPoly(mask, [np.round(np.array(verts, dtype=np.float32)).astype(np.int32)], 255, lineType=cv2.LINE_AA)
+    if spec.shape == "skeleton_ring":
+        ring_pos = L * rng.uniform(0.46, 0.62)
+        ring_cx = cx + ring_pos * ux
+        ring_cy = cy + ring_pos * uy
+        ring_r = max(5, round(hr * rng.uniform(0.55, 0.78)))
+        cv2.circle(mask, (round(ring_cx), round(ring_cy)), ring_r, 255, -1, lineType=cv2.LINE_AA)
+        cv2.circle(mask, (round(ring_cx), round(ring_cy)), max(2, round(ring_r * 0.52)), 0, -1, lineType=cv2.LINE_AA)
+    elif spec.shape == "bulbous_tail":
+        tail_cx = cx - tail * 0.72 * ux
+        tail_cy = cy - tail * 0.72 * uy
+        tail_cap_r = max(6, round(hr * rng.uniform(0.85, 1.25)))
+        cv2.circle(mask, (round(tail_cx), round(tail_cy)), tail_cap_r, 255, -1, lineType=cv2.LINE_AA)
     cv2.circle(mask, (round(cx), round(cy)), round(hr), 255, -1, lineType=cv2.LINE_AA)
 
     # Counterweight tail ornament on opposite side of hub
@@ -1056,15 +1214,71 @@ def _draw_needle_and_hub(
         body = body * (1.0 - spec_map) + 255.0 * spec_map
 
     body = np.clip(body, 0, 255)
+    if spec.shape == "half_disc_target":
+        # Paint bright silver/white inductive foil over the 180-deg back semicircle of the hub
+        foil_val = rng.uniform(210.0, 245.0)
+        foil_rgb = np.array([foil_val, foil_val, min(252.0, foil_val + rng.uniform(-4, 6))], dtype=np.float32)
+        foil_grad = 1.0 + ((dx * light_dx + dy * light_dy) / max(hr * 1.6, 1.0)).clip(-0.15, 0.15)
+        foil_region = (along < hr * rng.uniform(-0.08, 0.12)) & (dist <= hr * rng.uniform(0.84, 0.96))
+        body[foil_region] = np.clip(foil_rgb * foil_grad[foil_region, None], 0, 255)
+    elif spec.shape == "magnet_bar":
+        # Paint contrasting silver/green metallic magnet inset bar on the tail end
+        if rng.random() < 0.55:
+            bar_rgb = np.array([rng.uniform(130, 175), rng.uniform(195, 232), rng.uniform(135, 180)], dtype=np.float32)
+        else:
+            sv = rng.uniform(190.0, 235.0)
+            bar_rgb = np.array([sv, sv, sv], dtype=np.float32)
+        bar_region = (
+            (along >= -spec.tail_radius * 0.88)
+            & (along <= -spec.tail_radius * 0.18)
+            & (np.abs(across) <= hr * rng.uniform(0.55, 0.88))
+        )
+        body[bar_region] = bar_rgb
+    elif spec.shape == "bulbous_tail":
+        # Brighter 3D top highlight on the bulky tail cylinder
+        t_dist = np.hypot(dx + spec.tail_radius * 0.72 * ux, dy + spec.tail_radius * 0.72 * uy)
+        t_glow = np.exp(-((t_dist / max(hr * 0.85, 2.0)) ** 2)) * rng.uniform(22, 48)
+        body = np.clip(body + t_glow[..., None], 0, 255)
+
     m_alpha = (mask.astype(np.float32) / 255.0)[..., None]
     canvas = canvas * (1.0 - m_alpha) + body * m_alpha
 
-    # 3) Pivot hardware: plain_hub, dark_cap, slotted_screw, phillips_screw, rivet
+    # 3) Pivot hardware: plain_hub, dark_cap, slotted_screw, phillips_screw, rivet, hex_nut, domed_collar
     if spec.hub_style == "plain_hub":
         if rng.random() < 0.45:
             pin_r = hr * rng.uniform(0.15, 0.28)
             pin_ring = np.exp(-(((dist - pin_r) / 1.8) ** 2))
             canvas = np.clip(canvas - pin_ring[..., None] * rng.uniform(10, 22), 0, 255)
+    elif spec.hub_style == "hex_nut":
+        cap_r = hr * rng.uniform(0.62, 0.88)
+        rot = rng.uniform(0, math.pi / 3.0)
+        hex_pts = np.array(
+            [
+                [round(cx + cap_r * math.cos(rot + k * math.pi / 3.0)), round(cy + cap_r * math.sin(rot + k * math.pi / 3.0))]
+                for k in range(6)
+            ],
+            dtype=np.int32,
+        )
+        hex_m = np.zeros((S, S), dtype=np.uint8)
+        cv2.fillPoly(hex_m, [hex_pts], 255, lineType=cv2.LINE_AA)
+        is_brass = rng.random() < 0.50
+        cap_col = np.array([196, 162, 86] if is_brass else [176, 182, 190], dtype=np.float32)
+        lit = ((dx * light_dx + dy * light_dy) / max(cap_r, 1.0)).clip(-1.0, 1.0)
+        cap_img = np.clip(cap_col + lit[..., None] * 42.0, 0, 255)
+        hm_a = (hex_m.astype(np.float32) / 255.0)[..., None]
+        canvas = canvas * (1.0 - hm_a) + cap_img * hm_a
+        bore = np.clip((cap_r * 0.36 - dist) * 1.4 + 0.5, 0.0, 1.0)[..., None]
+        canvas = canvas * (1.0 - bore) + 34.0 * bore
+    elif spec.hub_style == "domed_collar":
+        cap_r = hr * rng.uniform(0.60, 0.90)
+        cap_mask = np.clip((cap_r - dist) * 1.2 + 0.5, 0.0, 1.0)[..., None]
+        cap_col = np.array([202, 206, 212], dtype=np.float32)
+        lit = ((dx * light_dx + dy * light_dy) / max(cap_r, 1.0)).clip(-1.0, 1.0)
+        cap_img = np.clip(cap_col + lit[..., None] * 46.0, 0, 255)
+        canvas = canvas * (1.0 - cap_mask) + cap_img * cap_mask
+        inner_r = cap_r * rng.uniform(0.42, 0.56)
+        inner_mask = np.clip((inner_r - dist) * 1.3 + 0.5, 0.0, 1.0)[..., None]
+        canvas = canvas * (1.0 - inner_mask) + np.array([46, 48, 52], dtype=np.float32) * inner_mask
     else:
         cap_r = hr * (rng.uniform(0.45, 0.72) if spec.hub_style == "rivet" else rng.uniform(0.56, 0.92))
         cap_mask = np.clip((cap_r - dist) * 1.2 + 0.5, 0.0, 1.0)[..., None]
@@ -1250,10 +1464,32 @@ def _apply_disturbances(
     glare_prob = 0.20 if severity == "clean" else (0.52 if severity == "moderate" else 0.72)
     heavy_glare = False
     if rng.random() < glare_prob:
-        glare_mode = str(rng.choice(["asymmetric_clipped", "asymmetric_clipped", "symmetric", "window_streak"]))
+        glare_choices = ["asymmetric_clipped", "asymmetric_clipped", "symmetric", "window_streak"]
+        if severity != "clean" and style != "ir_night_greyscale":
+            glare_choices.append("magenta_washout")
+        glare_mode = str(rng.choice(glare_choices))
         tags.append(f"glare_{glare_mode}")
 
-        if glare_mode == "asymmetric_clipped":
+        if glare_mode == "magenta_washout":
+            # Blown-out pink/magenta-white LED glare (common on IR-cut-less ESP32-CAM modules)
+            side_sign = 1.0 if rng.random() < 0.5 else -1.0
+            glare_deg = (target_deg + side_sign * rng.uniform(35.0, 140.0)) % 360.0
+            gux, guy = _clock_unit(glare_deg)
+            g_dist = S * rng.uniform(0.18, 0.40)
+            gx = float(np.clip(p0x + gux * g_dist, S * 0.04, S * 0.96))
+            gy = float(np.clip(p0y + guy * g_dist, S * 0.04, S * 0.96))
+            rx = rng.uniform(46, 98)
+            ry = rng.uniform(38, 86)
+            rot = rng.uniform(0, math.pi)
+            dx_g, dy_g = _XX - gx, _YY - gy
+            xr = dx_g * math.cos(rot) + dy_g * math.sin(rot)
+            yr = -dx_g * math.sin(rot) + dy_g * math.cos(rot)
+            spot = np.exp(-0.5 * ((xr / rx) ** 2 + (yr / ry) ** 2))
+            boost = rng.uniform(165, 255)
+            heavy_glare = True
+            tint = np.array([1.0, rng.uniform(0.45, 0.78), rng.uniform(0.88, 1.0)], dtype=np.float32)
+            img = np.clip(img + (spot * boost)[..., None] * tint, 0, 255)
+        elif glare_mode == "asymmetric_clipped":
             # Model real ESP32-CAM LED glare clipping one quadrant or one side of the needle
             side_sign = 1.0 if rng.random() < 0.5 else -1.0
             glare_deg = (target_deg + side_sign * rng.uniform(22.0, 72.0)) % 360.0

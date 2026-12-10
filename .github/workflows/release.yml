@@ -34,8 +34,8 @@ jobs:
           cp firmware/build/bootloader/bootloader.bin dist/
           cp firmware/build/partition_table/partition-table.bin dist/
           cp firmware/build/ota_data_initial.bin dist/
-          cp models/models/digits/output/gendigits_0003_s2_q.tflite dist/
-          cp models/models/dials/output/gendials2_s2_q.tflite dist/
+          cp models/models/digits/output/gendigits_0005_s2_q.tflite dist/
+          cp models/models/dials/output/gendials3_s2_q.tflite dist/
 
       - uses: actions/upload-artifact@v7
         with:

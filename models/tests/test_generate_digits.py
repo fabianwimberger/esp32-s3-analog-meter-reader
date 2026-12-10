@@ -44,10 +44,10 @@ def faces_and_weights(gen):
     return faces, weights
 
 
-def test_at_least_ten_distinct_font_families(gen):
+def test_at_least_thirty_distinct_font_families(gen):
     faces = gen.available_faces()
     families = {f.family for f in faces}
-    assert len(families) >= 10, f"expected >= 10 families, got {sorted(families)}"
+    assert len(families) >= 30, f"expected >= 30 families, got {sorted(families)}"
 
 
 def test_digit_label_rule_zero_clipped_pixels(gen, faces_and_weights):
@@ -69,13 +69,13 @@ def test_digit_label_rule_zero_clipped_pixels(gen, faces_and_weights):
 def test_n_buckets_satisfy_failure_modes(gen, faces_and_weights):
     faces, weights = faces_and_weights
     rng = np.random.default_rng(456)
-    for bucket in ("mid_turn", "clipped"):
-        for _ in range(10):
+    for bucket in ("mid_turn", "clipped", "bezel_masked"):
+        for _ in range(12):
             sample = gen.render_sample("N", bucket, faces, weights, rng, 40, 60)
             assert sample.label == "N"
             assert sample.glyph_bbox is None
-            assert sample.clipped_pixels > 0, f"{bucket} must clip ink at frame boundary"
-    for bucket in ("smeared", "degraded", "blank"):
+            assert sample.clipped_pixels > 0, f"{bucket} must clip ink at aperture/frame boundary"
+    for bucket in ("smeared", "degraded", "blank", "occluded", "glare_washout"):
         sample = gen.render_sample("N", bucket, faces, weights, rng, 40, 60)
         assert sample.label == "N"
         assert sample.glyph_bbox is None

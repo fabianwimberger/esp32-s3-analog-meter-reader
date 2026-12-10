@@ -19,7 +19,7 @@ Key training upgrades over round one (`train_gendials.py`, left untouched):
 Usage:
     .venv/bin/python scripts/train_gendials_v2.py \
         --gen-dir ../datasets/dials/generated_v2 \
-        --out-stem gendials2_s2 --epochs 90 --seed 42
+        --out-stem gendials3_s2 --epochs 75 --seed 42
 """
 
 from __future__ import annotations
@@ -345,7 +345,7 @@ def _eval_tflite_full(mp: Path, paths: list[Path], labels: np.ndarray) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--size", choices=sorted(ARCHITECTURES), default="s2")
-    parser.add_argument("--out-stem", type=str, default="gendials2_s2")
+    parser.add_argument("--out-stem", type=str, default="gendials3_s2")
     parser.add_argument("--epochs", type=int, default=75)
     parser.add_argument("--warmup-epochs", type=int, default=5)
     parser.add_argument("--batch-size", type=int, default=64)
@@ -440,24 +440,37 @@ def main() -> None:
              time.perf_counter() - t_load,
              (x_gen_tr_u8.nbytes + x_gen_val_u8.nbytes) / (1024 * 1024))
 
-    # 2) Load real hand-labelled crops strictly for READ-ONLY evaluation (never trained/calibrated on!)
-    all_raw_paths, all_raw_labels = list_labeled_paths(args.raw_dir, percent_label)
-    label_by_raw = dict(zip(all_raw_paths, all_raw_labels))
-    raw_tr_paths, raw_ho_paths = get_or_create_group_holdout(all_raw_paths, args.raw_dir)
-    own_tr_paths = [p for p in raw_tr_paths if "eval" in p.parts]
-    own_ho_paths = [p for p in raw_ho_paths if "eval" in p.parts]
-    own_all_paths = sorted(own_tr_paths + own_ho_paths)
+    # 2) Load real hand-labelled crops strictly for READ-ONLY evaluation if present
+    all_raw_paths, all_raw_labels = (
+        list_labeled_paths(args.raw_dir, percent_label) if args.raw_dir.is_dir() else ([], [])
+    )
+    has_real = len(all_raw_paths) > 0
+    if has_real:
+        label_by_raw = dict(zip(all_raw_paths, all_raw_labels))
+        raw_tr_paths, raw_ho_paths = get_or_create_group_holdout(all_raw_paths, args.raw_dir)
+        own_tr_paths = [p for p in raw_tr_paths if "eval" in p.parts]
+        own_ho_paths = [p for p in raw_ho_paths if "eval" in p.parts]
+        own_all_paths = sorted(own_tr_paths + own_ho_paths)
 
-    l_own_ho = np.array([label_by_raw[p] for p in own_ho_paths], dtype=np.float32)
-    l_own_all = np.array([label_by_raw[p] for p in own_all_paths], dtype=np.float32)
-    y_own_ho = encode(l_own_ho)
-    y_own_all = encode(l_own_all)
-    x_own_ho_u8 = np.clip(
-        np.rint(load_images(own_ho_paths, INPUT_SHAPE, firmware_resize2)), 0, 255
-    ).astype(np.uint8)
-    x_own_all_u8 = np.clip(
-        np.rint(load_images(own_all_paths, INPUT_SHAPE, firmware_resize2)), 0, 255
-    ).astype(np.uint8)
+        l_own_ho = np.array([label_by_raw[p] for p in own_ho_paths], dtype=np.float32)
+        l_own_all = np.array([label_by_raw[p] for p in own_all_paths], dtype=np.float32)
+        y_own_ho = encode(l_own_ho)
+        y_own_all = encode(l_own_all)
+        x_own_ho_u8 = np.clip(
+            np.rint(load_images(own_ho_paths, INPUT_SHAPE, firmware_resize2)), 0, 255
+        ).astype(np.uint8)
+        x_own_all_u8 = np.clip(
+            np.rint(load_images(own_all_paths, INPUT_SHAPE, firmware_resize2)), 0, 255
+        ).astype(np.uint8)
+    else:
+        own_ho_paths, own_all_paths = [], []
+        l_own_ho = np.zeros(0, dtype=np.float32)
+        l_own_all = np.zeros(0, dtype=np.float32)
+        y_own_ho = np.zeros((0, 2), dtype=np.float32)
+        y_own_all = np.zeros((0, 2), dtype=np.float32)
+        x_own_ho_u8 = np.zeros((0, *INPUT_SHAPE), dtype=np.uint8)
+        x_own_all_u8 = np.zeros((0, *INPUT_SHAPE), dtype=np.uint8)
+        log.info("No real eval crops under %s; running generated-only validation", args.raw_dir)
 
     # 3) Build model (exact architecture from models/dials/architecture.py)
     torch_shape = (INPUT_SHAPE[2], INPUT_SHAPE[0], INPUT_SHAPE[1])
@@ -550,27 +563,41 @@ def main() -> None:
             torch.save(cand_model.state_dict(), ckpt_path)
 
         if epoch == 1 or epoch % 10 == 0 or epoch == args.epochs:
-            ho_m = _eval_u8_set(
-                cand_model, x_own_ho_u8, y_own_ho, l_own_ho, args.batch_size, device, args.cos_weight
-            )
             dt_s = time.perf_counter() - t0
-            log.info(
-                "ep %3d/%d | tr_loss %.4f | gen_val %.2f (raw %.2f ema %.2f, w %.1f) | "
-                "own_ho %.2f (<=1 %.1f%% <=2 %.1f%% w %.2f) | lr %.2e | %.1fs",
-                epoch,
-                args.epochs,
-                running_loss / max(seen, 1),
-                cand_mae,
-                val_raw["mae"],
-                val_ema["mae"],
-                val_ema["worst"] if cand_src == "ema" else val_raw["worst"],
-                ho_m["mae"],
-                ho_m["within1"] * 100,
-                ho_m["within2"] * 100,
-                ho_m["worst"],
-                optimizer.param_groups[0]["lr"],
-                dt_s,
-            )
+            if has_real:
+                ho_m = _eval_u8_set(
+                    cand_model, x_own_ho_u8, y_own_ho, l_own_ho, args.batch_size, device, args.cos_weight
+                )
+                log.info(
+                    "ep %3d/%d | tr_loss %.4f | gen_val %.2f (raw %.2f ema %.2f, w %.1f) | "
+                    "own_ho %.2f (<=1 %.1f%% <=2 %.1f%% w %.2f) | lr %.2e | %.1fs",
+                    epoch,
+                    args.epochs,
+                    running_loss / max(seen, 1),
+                    cand_mae,
+                    val_raw["mae"],
+                    val_ema["mae"],
+                    val_ema["worst"] if cand_src == "ema" else val_raw["worst"],
+                    ho_m["mae"],
+                    ho_m["within1"] * 100,
+                    ho_m["within2"] * 100,
+                    ho_m["worst"],
+                    optimizer.param_groups[0]["lr"],
+                    dt_s,
+                )
+            else:
+                log.info(
+                    "ep %3d/%d | tr_loss %.4f | gen_val %.2f (raw %.2f ema %.2f, w %.1f) | lr %.2e | %.1fs",
+                    epoch,
+                    args.epochs,
+                    running_loss / max(seen, 1),
+                    cand_mae,
+                    val_raw["mae"],
+                    val_ema["mae"],
+                    val_ema["worst"] if cand_src == "ema" else val_raw["worst"],
+                    optimizer.param_groups[0]["lr"],
+                    dt_s,
+                )
 
     model.load_state_dict(torch.load(ckpt_path, weights_only=True))
     if best_source == "ema" and args.recal_bn:
@@ -586,27 +613,41 @@ def main() -> None:
     m_gen_val_pt = _eval_u8_set(
         model, x_gen_val_u8, y_gen_val, l_gen_val, args.batch_size, device, args.cos_weight
     )
-    m_own_ho_pt = _eval_u8_set(
-        model, x_own_ho_u8, y_own_ho, l_own_ho, args.batch_size, device, args.cos_weight
-    )
-    m_own_all_pt = _eval_u8_set(
-        model, x_own_all_u8, y_own_all, l_own_all, args.batch_size, device, args.cos_weight
-    )
-    log.info(
-        "PyTorch | gen-val(%d): MAE=%.3f worst=%.2f | own-ho(35): MAE=%.3f <=1=%.1f%% <=2=%.1f%% worst=%.2f | "
-        "own-all(151): MAE=%.3f <=1=%.1f%% <=2=%.1f%% worst=%.2f",
-        len(x_gen_val_u8),
-        m_gen_val_pt["mae"],
-        m_gen_val_pt["worst"],
-        m_own_ho_pt["mae"],
-        m_own_ho_pt["within1"] * 100,
-        m_own_ho_pt["within2"] * 100,
-        m_own_ho_pt["worst"],
-        m_own_all_pt["mae"],
-        m_own_all_pt["within1"] * 100,
-        m_own_all_pt["within2"] * 100,
-        m_own_all_pt["worst"],
-    )
+    if has_real:
+        m_own_ho_pt = _eval_u8_set(
+            model, x_own_ho_u8, y_own_ho, l_own_ho, args.batch_size, device, args.cos_weight
+        )
+        m_own_all_pt = _eval_u8_set(
+            model, x_own_all_u8, y_own_all, l_own_all, args.batch_size, device, args.cos_weight
+        )
+        log.info(
+            "PyTorch | gen-val(%d): MAE=%.3f worst=%.2f | own-ho(%d): MAE=%.3f <=1=%.1f%% <=2=%.1f%% worst=%.2f | "
+            "own-all(%d): MAE=%.3f <=1=%.1f%% <=2=%.1f%% worst=%.2f",
+            len(x_gen_val_u8),
+            m_gen_val_pt["mae"],
+            m_gen_val_pt["worst"],
+            len(own_ho_paths),
+            m_own_ho_pt["mae"],
+            m_own_ho_pt["within1"] * 100,
+            m_own_ho_pt["within2"] * 100,
+            m_own_ho_pt["worst"],
+            len(own_all_paths),
+            m_own_all_pt["mae"],
+            m_own_all_pt["within1"] * 100,
+            m_own_all_pt["within2"] * 100,
+            m_own_all_pt["worst"],
+        )
+    else:
+        m_own_ho_pt = None
+        m_own_all_pt = None
+        log.info(
+            "PyTorch | gen-val(%d): MAE=%.3f <=1=%.1f%% <=2=%.1f%% worst=%.2f",
+            len(x_gen_val_u8),
+            m_gen_val_pt["mae"],
+            m_gen_val_pt["within1"] * 100,
+            m_gen_val_pt["within2"] * 100,
+            m_gen_val_pt["worst"],
+        )
 
     summary = {
         "out_stem": args.out_stem,
@@ -657,31 +698,47 @@ def main() -> None:
         verify_firmware_ops(int8_path)
 
         for key, mp in (("tflite_float", float_path), ("tflite_int8", int8_path)):
-            summary[key] = {
+            entry: dict[str, object] = {
                 "path": str(mp),
                 "bytes": mp.stat().st_size,
-                "own_holdout_35": _eval_tflite_full(mp, own_ho_paths, l_own_ho),
-                "own_all_151": _eval_tflite_full(mp, own_all_paths, l_own_all),
                 "gen_val": _eval_tflite_full(mp, gen_val_paths, l_gen_val),
             }
+            if has_real:
+                entry["own_holdout_35"] = _eval_tflite_full(mp, own_ho_paths, l_own_ho)
+                entry["own_all_151"] = _eval_tflite_full(mp, own_all_paths, l_own_all)
+            summary[key] = entry
 
         q = summary["tflite_int8"]
-        log.info(
-            "INT8 TFLite (%s, %.1f KB) | own-ho(35): MAE=%.2f (<=1=%.1f%%, <=2=%.1f%%, worst=%.2f) | "
-            "own-all(151): MAE=%.2f (<=1=%.1f%%, <=2=%.1f%%, worst=%.2f) | gen-val(%d): MAE=%.2f",
-            int8_path.name,
-            q["bytes"] / 1024,
-            q["own_holdout_35"]["mae"],
-            q["own_holdout_35"]["within1"] * 100,
-            q["own_holdout_35"]["within2"] * 100,
-            q["own_holdout_35"]["worst"],
-            q["own_all_151"]["mae"],
-            q["own_all_151"]["within1"] * 100,
-            q["own_all_151"]["within2"] * 100,
-            q["own_all_151"]["worst"],
-            len(gen_val_paths),
-            q["gen_val"]["mae"],
-        )
+        if has_real:
+            log.info(
+                "INT8 TFLite (%s, %.1f KB) | own-ho(%d): MAE=%.2f (<=1=%.1f%%, <=2=%.1f%%, worst=%.2f) | "
+                "own-all(%d): MAE=%.2f (<=1=%.1f%%, <=2=%.1f%%, worst=%.2f) | gen-val(%d): MAE=%.2f",
+                int8_path.name,
+                q["bytes"] / 1024,
+                len(own_ho_paths),
+                q["own_holdout_35"]["mae"],
+                q["own_holdout_35"]["within1"] * 100,
+                q["own_holdout_35"]["within2"] * 100,
+                q["own_holdout_35"]["worst"],
+                len(own_all_paths),
+                q["own_all_151"]["mae"],
+                q["own_all_151"]["within1"] * 100,
+                q["own_all_151"]["within2"] * 100,
+                q["own_all_151"]["worst"],
+                len(gen_val_paths),
+                q["gen_val"]["mae"],
+            )
+        else:
+            log.info(
+                "INT8 TFLite (%s, %.1f KB) | gen-val(%d): MAE=%.2f (<=1=%.1f%%, <=2=%.1f%%, worst=%.2f)",
+                int8_path.name,
+                q["bytes"] / 1024,
+                len(gen_val_paths),
+                q["gen_val"]["mae"],
+                q["gen_val"]["within1"] * 100,
+                q["gen_val"]["within2"] * 100,
+                q["gen_val"]["worst"],
+            )
 
     if args.summary_json:
         args.summary_json.parent.mkdir(parents=True, exist_ok=True)
