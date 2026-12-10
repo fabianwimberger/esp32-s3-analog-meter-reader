@@ -29,8 +29,8 @@ class DialCNN(nn.Module):
         for out_channels in filters:
             blocks += [
                 nn.Conv2d(in_channels, out_channels, 3, padding=1, bias=False),
-                nn.ReLU(inplace=True),
                 nn.BatchNorm2d(out_channels, eps=1e-3, momentum=0.01),
+                nn.ReLU(inplace=True),
                 nn.MaxPool2d(2),
             ]
             in_channels = out_channels

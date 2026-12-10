@@ -90,11 +90,12 @@ def test_v2_all_styles_render_and_schedule_uniform() -> None:
     assert len(hubs_seen) >= 4
     assert "ticks_only" in scales_seen
 
-    jobs = _build_schedule(count=50000, seed=2026)
-    assert len(jobs) == 50000
+    jobs = _build_schedule(count=100000, seed=2026)
+    assert len(jobs) == 100000
+    assert len(STYLE_WEIGHTS) == 20
     by_style: dict[str, list[int]] = {s: [0] * 100 for s, _ in STYLE_WEIGHTS}
     for _, st, style, _ in jobs:
         by_style[style][st] += 1
     for style, counts in by_style.items():
         assert min(counts) == max(counts), f"{style}: non-uniform step coverage {min(counts)}..{max(counts)}"
-        assert min(counts) >= 20
+        assert min(counts) >= 30

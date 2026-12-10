@@ -64,13 +64,26 @@ class _Affine(torch.nn.Module):
 
 
 def fold_batch_norms(model: torch.nn.Module) -> torch.nn.Module:
-    """Replace every BatchNorm2d with its affine map (eval mode only).
+    """Fold Conv2d+BatchNorm2d pairs into Conv2d weights, and replace remaining BN with affine.
 
-    A conv followed by a BatchNorm is folded into the conv by the converter, but a
-    BatchNorm on the model input has no conv to fold into and comes out as
-    SUB/DIV/SQRT/MUL/ADD - and SUB is not in the firmware's op list. One affine map per
-    channel keeps it to MUL and ADD.
+    Adjacent Conv2d -> BatchNorm2d layers inside nn.Sequential are fused directly into the
+    Conv2d weights and bias so no extra MUL/ADD ops remain between Conv and ReLU. Any
+    standalone BatchNorm2d (such as the input stem) becomes a single per-channel MUL + ADD
+    affine map, avoiding SUB/DIV/SQRT ops outside the firmware's resolver.
     """
+    from torch.nn.utils.fusion import fuse_conv_bn_eval
+
+    for module in model.modules():
+        if not isinstance(module, torch.nn.Sequential):
+            continue
+        keys = list(module._modules.keys())
+        for idx in range(len(keys) - 1):
+            conv = module._modules[keys[idx]]
+            bn = module._modules[keys[idx + 1]]
+            if isinstance(conv, torch.nn.Conv2d) and isinstance(bn, torch.nn.BatchNorm2d):
+                module._modules[keys[idx]] = fuse_conv_bn_eval(conv, bn)
+                module._modules[keys[idx + 1]] = torch.nn.Identity()
+
     for name, module in list(model.named_modules()):
         if not name or not isinstance(module, torch.nn.BatchNorm2d):
             continue

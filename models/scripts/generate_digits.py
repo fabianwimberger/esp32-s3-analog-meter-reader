@@ -37,13 +37,25 @@ SS = 3  # 3x supersampling (120x180 for 40x60 native) for smooth anti-aliased re
 GLYPH_PX = 256  # base rasterization height before scaling
 DIGITS = tuple(str(i) for i in range(10))
 LABELS = DIGITS + ("N",)
-N_BUCKETS = ("mid_turn", "clipped", "smeared", "degraded", "blank")
+N_BUCKETS = (
+    "mid_turn",
+    "clipped",
+    "smeared",
+    "degraded",
+    "blank",
+    "occluded",
+    "glare_washout",
+    "bezel_masked",
+)
 N_BUCKET_SHARE = {
-    "mid_turn": 0.38,
-    "clipped": 0.30,
-    "smeared": 0.10,
-    "degraded": 0.12,
-    "blank": 0.10,
+    "mid_turn": 0.31,
+    "clipped": 0.34,
+    "bezel_masked": 0.06,
+    "smeared": 0.06,
+    "degraded": 0.06,
+    "blank": 0.05,
+    "occluded": 0.06,
+    "glare_washout": 0.06,
 }
 
 
@@ -475,6 +487,159 @@ FONT_FACES: tuple[FontFace, ...] = (
         weight=1.0,
         dilate_range=(-0.15, 0.3),
     ),
+    # --- Additional LCD, monospaced, and serif utility meter faces (36 families total) ---
+    FontFace(
+        "DSEG14 Classic",
+        "Regular",
+        "/usr/share/fonts/TTF/DSEG14Classic-Regular.ttf",
+        "14-segment LCD utility display numerals",
+        weight=0.6,
+        dilate_range=(0.0, 0.35),
+    ),
+    FontFace(
+        "DSEG14 Classic",
+        "Bold",
+        "/usr/share/fonts/TTF/DSEG14Classic-Bold.ttf",
+        "bold 14-segment LCD display numerals",
+        weight=0.7,
+        dilate_range=(-0.1, 0.25),
+    ),
+    FontFace(
+        "DSEG14 Modern",
+        "Regular",
+        "/usr/share/fonts/TTF/DSEG14Modern-Regular.ttf",
+        "modern 14-segment LCD display numerals",
+        weight=0.6,
+        dilate_range=(0.0, 0.35),
+    ),
+    FontFace(
+        "DSEG14 Modern",
+        "Bold",
+        "/usr/share/fonts/TTF/DSEG14Modern-Bold.ttf",
+        "bold modern 14-segment LCD display numerals",
+        weight=0.7,
+        dilate_range=(-0.1, 0.25),
+    ),
+    FontFace(
+        "IBM Plex Mono",
+        "Regular",
+        "/usr/share/fonts/TTF/IBMPlexMono-Regular.ttf",
+        "technical tabular monospace numerals",
+        weight=0.9,
+        dilate_range=(0.0, 0.4),
+    ),
+    FontFace(
+        "IBM Plex Mono",
+        "Bold",
+        "/usr/share/fonts/TTF/IBMPlexMono-Bold.ttf",
+        "bold technical tabular monospace numerals",
+        weight=0.9,
+        dilate_range=(-0.15, 0.3),
+    ),
+    FontFace(
+        "DejaVu Sans Mono",
+        "Regular",
+        "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+        "classic fixed-width meter numerals",
+        weight=0.8,
+        dilate_range=(0.0, 0.4),
+    ),
+    FontFace(
+        "DejaVu Sans Mono",
+        "Bold",
+        "/usr/share/fonts/TTF/DejaVuSansMono-Bold.ttf",
+        "bold fixed-width meter numerals",
+        weight=0.8,
+        dilate_range=(-0.15, 0.3),
+    ),
+    FontFace(
+        "Liberation Mono",
+        "Regular",
+        "/usr/share/fonts/liberation/LiberationMono-Regular.ttf",
+        "Courier-metric tabular register numerals",
+        weight=0.8,
+        dilate_range=(0.0, 0.45),
+    ),
+    FontFace(
+        "Liberation Mono",
+        "Bold",
+        "/usr/share/fonts/liberation/LiberationMono-Bold.ttf",
+        "bold Courier-metric register numerals",
+        weight=0.8,
+        dilate_range=(-0.15, 0.3),
+    ),
+    FontFace(
+        "Hack",
+        "Regular",
+        "/usr/share/fonts/TTF/Hack-Regular.ttf",
+        "open-aperture technical monospace numerals",
+        weight=0.8,
+        dilate_range=(0.0, 0.4),
+    ),
+    FontFace(
+        "Hack",
+        "Bold",
+        "/usr/share/fonts/TTF/Hack-Bold.ttf",
+        "bold open-aperture technical monospace numerals",
+        weight=0.8,
+        dilate_range=(-0.15, 0.3),
+    ),
+    FontFace(
+        "Adwaita Sans",
+        "Regular",
+        "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
+        "clean contemporary geometric-neo-grotesque numerals",
+        weight=0.8,
+        dilate_range=(0.0, 0.4),
+    ),
+    FontFace(
+        "Adwaita Mono",
+        "Regular",
+        "/usr/share/fonts/Adwaita/AdwaitaMono-Regular.ttf",
+        "clean tabular monospace numerals",
+        weight=0.8,
+        dilate_range=(0.0, 0.4),
+    ),
+    FontFace(
+        "Adwaita Mono",
+        "Bold",
+        "/usr/share/fonts/Adwaita/AdwaitaMono-Bold.ttf",
+        "bold tabular monospace numerals",
+        weight=0.8,
+        dilate_range=(-0.15, 0.3),
+    ),
+    FontFace(
+        "Nimbus Mono PS",
+        "Regular",
+        "/usr/share/fonts/gsfonts/NimbusMonoPS-Regular.otf",
+        "classic PostScript monospace numerals",
+        weight=0.7,
+        dilate_range=(0.05, 0.5),
+    ),
+    FontFace(
+        "Nimbus Mono PS",
+        "Bold",
+        "/usr/share/fonts/gsfonts/NimbusMonoPS-Bold.otf",
+        "bold PostScript monospace numerals",
+        weight=0.7,
+        dilate_range=(-0.1, 0.35),
+    ),
+    FontFace(
+        "Liberation Serif",
+        "Regular",
+        "/usr/share/fonts/liberation/LiberationSerif-Regular.ttf",
+        "older engraved/serifed utility counter wheel numerals",
+        weight=0.6,
+        dilate_range=(0.05, 0.45),
+    ),
+    FontFace(
+        "Liberation Serif",
+        "Bold",
+        "/usr/share/fonts/liberation/LiberationSerif-Bold.ttf",
+        "bold serifed mechanical counter numerals",
+        weight=0.6,
+        dilate_range=(-0.1, 0.35),
+    ),
 )
 
 
@@ -624,17 +789,48 @@ def _mechanical_variant_base(char: str, stroke_ratio: float = 0.17, variant: int
         draw.rectangle([rx - sw // 2, 0, rx + sw // 2, h - 1], fill=255)
     elif char == "6":
         r = sw
-        draw.rounded_rectangle([0, 0, sw - 1, h - 1], radius=sw // 3, fill=255)
         if variant == 0:
             # Short top horizontal lip (OCR-A / mechanical drum style)
+            draw.rounded_rectangle([0, 0, sw - 1, h - 1], radius=sw // 3, fill=255)
             draw.rounded_rectangle([0, 0, round(w * 0.54), sw - 1], radius=sw // 3, fill=255)
             top_loop = round(h * 0.42)
+            bowl_r = r
+        elif variant == 1:
+            # Short straight left stem rising above a smooth oval bowl (European drum b-like 6)
+            top_loop = round(h * 0.24)
+            draw.rounded_rectangle([0, 0, sw - 1, top_loop + sw], radius=sw // 3, fill=255)
+            bowl_r = round(w * 0.44)
+        elif variant == 2:
+            # Rounded large-belly, tight-opening drum 6 (Diehl / European water-meter style)
+            top_loop = round(h * 0.38)
+            bowl_r = round(w * 0.44)
+            draw.rounded_rectangle([0, 0, w - 1, h - 1], radius=bowl_r, fill=255)
+            draw.rounded_rectangle(
+                [sw, sw, w - 1 - sw, top_loop + sw], radius=max(4, bowl_r - sw), fill=0
+            )
+            # Narrow upper-right opening between curled top arch and lower bowl
+            gap_top = max(sw, round(h * 0.19))
+            gap_bot = top_loop + max(2, sw // 4)
+            draw.rectangle([round(w * 0.52), gap_top, w - 1, gap_bot], fill=0)
+        elif variant == 3:
+            # Taller straight-stem / rounded-bowl drum 6
+            top_loop = round(h * 0.34)
+            draw.rounded_rectangle([0, 0, sw - 1, top_loop + sw], radius=sw // 3, fill=255)
+            bowl_r = round(w * 0.36)
         else:
-            # Pure straight-stem / tall-loop drum 6 (minimal top curve, b-like silhouette)
-            top_loop = round(h * 0.36)
-        draw.rounded_rectangle([0, top_loop, w - 1, h - 1], radius=r, fill=255)
+            # Diagonal-stem European mechanical drum 6 (slanted upper stroke into oval bowl)
+            top_loop = round(h * 0.40)
+            bowl_r = round(w * 0.42)
+            draw.line(
+                [(round(w * 0.62), sw // 2), (sw // 2, top_loop + sw)],
+                fill=255,
+                width=max(sw, round(sw * 1.1)),
+            )
+        draw.rounded_rectangle([0, top_loop, w - 1, h - 1], radius=bowl_r, fill=255)
         draw.rounded_rectangle(
-            [sw, top_loop + sw, w - 1 - sw, h - 1 - sw], radius=max(4, r // 2), fill=0
+            [sw, top_loop + sw, w - 1 - sw, h - 1 - sw],
+            radius=max(4, bowl_r - sw),
+            fill=0,
         )
     elif char == "9":
         base6 = _mechanical_variant_base("6", stroke_ratio, variant)
@@ -663,7 +859,7 @@ def _render_warped_glyph(
     """Render one glyph at supersampled resolution, warped and tightly cropped to ink."""
     if use_mech_variant and char in ("1", "4", "6", "9"):
         sr = float(rng.choice((0.14, 0.17, 0.20)))
-        var = int(rng.integers(0, 2))
+        var = int(rng.integers(0, 5 if char in ("6", "9") else 2))
         base = _mechanical_variant_base(char, sr, var)
     else:
         base = _glyph_base(face, char)
@@ -731,9 +927,9 @@ def _realistic_cast(rng: np.random.Generator, temp_scale: float = 10.0) -> np.nd
 
 
 def _sample_palette(rng: np.random.Generator) -> tuple[str, np.ndarray, np.ndarray]:
-    """Sample (regime, drum_rgb, ink_rgb) covering this-cam and diverse real water meters."""
+    """Sample (regime, drum_rgb, ink_rgb) across 8 colour/lighting regimes."""
     u = rng.random()
-    if u < 0.30:
+    if u < 0.26:
         # Cool light gray/white drum with dark gray ink — matches real-this-cam closely
         regime = "this_cam"
         g = rng.uniform(162.0, 194.0)
@@ -743,8 +939,8 @@ def _sample_palette(rng: np.random.Generator) -> tuple[str, np.ndarray, np.ndarr
         delta = rng.uniform(58.0, 94.0)
         ink = bg - delta * np.array([1.00, 0.97, 0.94], dtype=np.float32)
         ink += rng.normal(0.0, 2.0, 3).astype(np.float32)
-    elif u < 0.56:
-        # General light drum (white, warm cream, light gray, yellowed plastic, dim/hazy gray)
+    elif u < 0.46:
+        # General light drum (white, warm cream, light gray, dim/hazy gray)
         regime = "light_drum"
         g = rng.uniform(118.0, 240.0)
         bg = np.clip(g + _realistic_cast(rng, 14.0), 108.0, 248.0)
@@ -753,17 +949,30 @@ def _sample_palette(rng: np.random.Generator) -> tuple[str, np.ndarray, np.ndarr
         else:
             delta = rng.uniform(55.0, min(195.0, g - 12.0))
         ink = np.clip(bg - delta + _realistic_cast(rng, 6.0), 8.0, bg - 22.0)
-    elif u < 0.86:
-        # Dark drum (black, charcoal, dark slate, dim gray-brown) with white/light-gray ink
+    elif u < 0.68:
+        # Dark drum (black, charcoal, dark slate, dim gray-brown) with white/light-gray/LED-green ink
         regime = "dark_drum"
-        g = rng.uniform(22.0, 110.0)
-        bg = np.clip(g + _realistic_cast(rng, 10.0), 12.0, 118.0)
         if rng.random() < 0.22:
-            delta = rng.uniform(26.0, 62.0)
+            # High-contrast bright white or pale-green LED/LCD digits on near-black background
+            g = rng.uniform(10.0, 38.0)
+            bg = np.clip(g + rng.normal(0.0, 3.0, 3).astype(np.float32), 6.0, 48.0)
+            if rng.random() < 0.45:
+                ink = np.array(
+                    [rng.uniform(180.0, 232.0), rng.uniform(225.0, 252.0), rng.uniform(180.0, 232.0)],
+                    dtype=np.float32,
+                )
+            else:
+                ig = rng.uniform(205.0, 250.0)
+                ink = np.clip(ig + _realistic_cast(rng, 8.0), 190.0, 252.0)
         else:
-            delta = rng.uniform(62.0, min(205.0, 246.0 - g))
-        ink = np.clip(bg + delta + _realistic_cast(rng, 8.0), bg + 24.0, 250.0)
-    elif u < 0.94:
+            g = rng.uniform(22.0, 110.0)
+            bg = np.clip(g + _realistic_cast(rng, 10.0), 12.0, 118.0)
+            if rng.random() < 0.22:
+                delta = rng.uniform(26.0, 62.0)
+            else:
+                delta = rng.uniform(62.0, min(205.0, 246.0 - g))
+            ink = np.clip(bg + delta + _realistic_cast(rng, 8.0), bg + 24.0, 250.0)
+    elif u < 0.75:
         # Red fractional wheel with white/cream ink
         regime = "white_on_red"
         r = rng.uniform(122.0, 205.0)
@@ -771,7 +980,7 @@ def _sample_palette(rng: np.random.Generator) -> tuple[str, np.ndarray, np.ndarr
         bg = np.array([r, gb + rng.uniform(-5, 5), gb + rng.uniform(-6, 5)], dtype=np.float32)
         ink_g = rng.uniform(194.0, 246.0)
         ink = np.clip(ink_g + _realistic_cast(rng, 6.0), 182.0, 252.0)
-    else:
+    elif u < 0.80:
         # Red/burgundy ink on light white/cream/gray drum
         regime = "red_on_light"
         g = rng.uniform(168.0, 238.0)
@@ -780,6 +989,45 @@ def _sample_palette(rng: np.random.Generator) -> tuple[str, np.ndarray, np.ndarr
             [rng.uniform(128.0, 198.0), rng.uniform(35.0, 84.0), rng.uniform(35.0, 86.0)],
             dtype=np.float32,
         )
+    elif u < 0.87:
+        # Aged yellowed/ivory plastic drum under warm tungsten/amber lighting
+        regime = "aged_ivory"
+        r = rng.uniform(172.0, 232.0)
+        g = r - rng.uniform(10.0, 28.0)
+        b = g - rng.uniform(22.0, 52.0)
+        bg = np.array([r, g, b], dtype=np.float32) + rng.normal(0.0, 3.0, 3).astype(np.float32)
+        delta = rng.uniform(68.0, 145.0)
+        ink = np.clip(bg - delta * np.array([0.96, 1.00, 1.05], dtype=np.float32), 14.0, bg - 30.0)
+    elif u < 0.94:
+        # Harsh cool-white / bluish LED illumination or cyan/green backlit LCD display
+        regime = "cool_led_blue"
+        if rng.random() < 0.45:
+            # Cyan / mint / teal backlit utility LCD
+            r = rng.uniform(42.0, 138.0)
+            g = rng.uniform(172.0, 238.0)
+            b = rng.uniform(165.0, 238.0)
+            bg = np.array([r, g, b], dtype=np.float32) + rng.normal(0.0, 3.0, 3).astype(np.float32)
+            ink = np.clip(bg * rng.uniform(0.25, 0.58), 10.0, bg - 35.0)
+        else:
+            b = rng.uniform(175.0, 238.0)
+            g = b - rng.uniform(6.0, 20.0)
+            r = g - rng.uniform(12.0, 30.0)
+            bg = np.array([r, g, b], dtype=np.float32) + rng.normal(0.0, 3.0, 3).astype(np.float32)
+            delta = rng.uniform(60.0, 140.0)
+            ink = np.clip(bg - delta * np.array([1.04, 1.00, 0.94], dtype=np.float32), 12.0, bg - 28.0)
+    else:
+        # Dim monochrome / IR night-vision drum (low contrast, both polarities)
+        regime = "dim_ir_night"
+        if rng.random() < 0.5:
+            g = rng.uniform(82.0, 148.0)
+            delta = rng.uniform(28.0, 68.0)
+            bg = np.array([g, g, g], dtype=np.float32) + rng.normal(0.0, 2.0, 3).astype(np.float32)
+            ink = np.clip(bg - delta, 10.0, bg - 24.0)
+        else:
+            g = rng.uniform(26.0, 74.0)
+            delta = rng.uniform(30.0, 78.0)
+            bg = np.array([g, g, g], dtype=np.float32) + rng.normal(0.0, 2.0, 3).astype(np.float32)
+            ink = np.clip(bg + delta, bg + 24.0, 195.0)
     return regime, np.clip(bg, 0.0, 255.0), np.clip(ink, 0.0, 255.0)
 
 
@@ -890,14 +1138,14 @@ def _add_drum_ticks_and_bezel_frame(
 ) -> None:
     """Optionally paint realistic sub-graduation ticks on drum margin or housing rim."""
     h_ss, w_ss, _ = img.shape
-    # Sub-unit ticks along right or left edge (fractional wheels)
-    if regime != "this_cam" and rng.random() < 0.16:
+    # Sub-unit ticks along right or left edge (fractional wheels, including bold tick bars)
+    if regime != "this_cam" and rng.random() < 0.24:
         side_right = rng.random() < 0.75
-        tick_len = round(rng.uniform(1.8, 3.8) * SS)
-        tick_thick = max(1, round(rng.uniform(0.6, 1.1) * SS))
-        spacing = round(rng.uniform(5.5, 9.0) * SS)
+        tick_len = round(rng.uniform(2.0, 5.2) * SS)
+        tick_thick = max(1, round(rng.uniform(0.7, 2.2) * SS))
+        spacing = round(rng.uniform(5.5, 10.0) * SS)
         y0 = int(rng.integers(0, spacing))
-        alpha = rng.uniform(0.45, 0.85)
+        alpha = rng.uniform(0.50, 0.92)
         for ty in range(y0, h_ss, spacing):
             y1 = min(h_ss, ty + tick_thick)
             if side_right:
@@ -906,6 +1154,14 @@ def _add_drum_ticks_and_bezel_frame(
                 )
             else:
                 img[ty:y1, :tick_len] = img[ty:y1, :tick_len] * (1.0 - alpha) + ink_rgb * alpha
+
+    # Occasional thin horizontal glass reflection / crosshair wire line across drum face
+    if regime != "this_cam" and not is_mid_turn and rng.random() < 0.10:
+        ly = int(rng.uniform(0.20, 0.80) * h_ss)
+        lt = max(1, round(rng.uniform(0.7, 1.5) * SS))
+        l_rgb = np.array([225.0, 225.0, 225.0], dtype=np.float32) if rng.random() < 0.7 else ink_rgb
+        l_alpha = rng.uniform(0.24, 0.55)
+        img[ly : min(h_ss, ly + lt), :] = img[ly : min(h_ss, ly + lt), :] * (1.0 - l_alpha) + l_rgb * l_alpha
 
     # Colored/dark housing bezel frame (single-side, dual-vertical wheel seams, or 4-sided
     # recessed window box). Teaches the classifier to ignore housing borders around narrow
@@ -1013,14 +1269,23 @@ def _add_dirt_and_watermarks(
 
 
 def _paste_count_clipped(
-    canvas: np.ndarray, mask: np.ndarray, x0: int, y0: int
+    canvas: np.ndarray,
+    mask: np.ndarray,
+    x0: int,
+    y0: int,
+    aperture: tuple[int, int, int, int] | None = None,
 ) -> int:
-    """Paste mask at integer top-left (x0, y0) in canvas coords; return count of clipped ink pixels."""
+    """Paste mask at integer top-left (x0, y0) into aperture (ax0, ay0, ax1, ay1);
+    return count of ink pixels clipped outside the aperture.
+    """
     mh, mw = mask.shape
     ch, cw = canvas.shape
+    ax0, ay0, ax1, ay1 = (0, 0, cw, ch) if aperture is None else aperture
+    ax0, ay0 = max(0, ax0), max(0, ay0)
+    ax1, ay1 = min(cw, ax1), min(ch, ay1)
     x1, y1 = x0 + mw, y0 + mh
-    sx0, sy0 = max(0, x0), max(0, y0)
-    sx1, sy1 = min(cw, x1), min(ch, y1)
+    sx0, sy0 = max(ax0, x0), max(ay0, y0)
+    sx1, sy1 = min(ax1, x1), min(ay1, y1)
 
     ink_total = int((mask > 0.15).sum())
     if sx1 <= sx0 or sy1 <= sy0:
@@ -1031,6 +1296,53 @@ def _paste_count_clipped(
     target = canvas[sy0:sy1, sx0:sx1]
     np.maximum(target, patch, out=target)
     return ink_total - ink_inside
+
+
+def _paint_aperture_overhang(
+    img: np.ndarray,
+    aperture: tuple[int, int, int, int],
+    bg_rgb: np.ndarray,
+    regime: str,
+    rng: np.random.Generator,
+) -> None:
+    """Paint physical meter faceplate / recessed window bevel outside `aperture`.
+
+    Real user ROI boxes frequently extend 1-6 px onto the meter faceplate above or
+    below the rectangular counter cutout, clipping scrolling digits inside the crop
+    rather than at row 0 / row H-1.
+    """
+    h_ss, w_ss, _ = img.shape
+    ax0, ay0, ax1, ay1 = aperture
+    if ax0 <= 0 and ay0 <= 0 and ax1 >= w_ss and ay1 >= h_ss:
+        return
+
+    if regime == "this_cam" or rng.random() < 0.68:
+        # Faceplate plastic similar in tone to the counter wheel (e.g. white/grey dial plate)
+        plate_rgb = np.clip(
+            bg_rgb * rng.uniform(0.86, 1.07) + rng.normal(0.0, 3.5, 3).astype(np.float32),
+            12.0,
+            248.0,
+        )
+    else:
+        g = rng.uniform(26.0, 215.0)
+        plate_rgb = np.clip(g + _realistic_cast(rng, 8.0), 14.0, 245.0)
+
+    alpha = rng.uniform(0.82, 0.98)
+    bevel = max(1, SS)
+    lip_shadow = rng.uniform(0.78, 0.94)
+
+    if ay0 > 0:
+        img[:ay0, :] = img[:ay0, :] * (1.0 - alpha) + plate_rgb * alpha
+        img[max(0, ay0 - bevel) : min(h_ss, ay0 + bevel), :] *= lip_shadow
+    if ay1 < h_ss:
+        img[ay1:, :] = img[ay1:, :] * (1.0 - alpha) + plate_rgb * alpha
+        img[max(0, ay1 - bevel) : min(h_ss, ay1 + bevel), :] *= lip_shadow
+    if ax0 > 0:
+        img[:, :ax0] = img[:, :ax0] * (1.0 - alpha) + plate_rgb * alpha
+        img[:, max(0, ax0 - bevel) : min(w_ss, ax0 + bevel)] *= lip_shadow
+    if ax1 < w_ss:
+        img[:, ax1:] = img[:, ax1:] * (1.0 - alpha) + plate_rgb * alpha
+        img[:, max(0, ax1 - bevel) : min(w_ss, ax1 + bevel)] *= lip_shadow
 
 
 def _motion_smear_vertical(array: np.ndarray, length_px: float) -> np.ndarray:
@@ -1069,6 +1381,7 @@ def render_sample(
 
     zero_aspect = _face_zero_aspect(face)
     bbox_native: tuple[int, int, int, int] | None = None
+    aperture: tuple[int, int, int, int] = (0, 0, w_ss, h_ss)
     clipped_pixels = 0
     smear_px = 0.0
     extra_blur = 0.0
@@ -1077,6 +1390,7 @@ def render_sample(
 
     if label in DIGITS:
         # --- Strict 0-9 digit generation: 100% of ink inside frame, unambiguously readable ---
+        framed_loose_roi = (regime != "this_cam") and (rng.random() < 0.26)
         if regime == "this_cam":
             target_h_frac = rng.uniform(0.76, 0.92)
             target_zero_asp = rng.uniform(0.53, 0.63)
@@ -1084,8 +1398,16 @@ def render_sample(
             perspective = rng.uniform(0.0, 0.025) if rng.random() < 0.4 else 0.0
             h_curve = rng.uniform(0.0, 0.025)
             v_fore = rng.uniform(0.05, 0.22)
+        elif framed_loose_roi:
+            # Real user ROIs that capture the recessed plastic window border around a centered digit
+            target_h_frac = rng.uniform(0.52, 0.70)
+            target_zero_asp = rng.uniform(0.48, 0.72)
+            angle = rng.uniform(-5.0, 5.0)
+            perspective = rng.uniform(0.0, 0.04) if rng.random() < 0.5 else 0.0
+            h_curve = rng.uniform(-0.01, 0.03)
+            v_fore = rng.uniform(0.05, 0.30)
         else:
-            target_h_frac = rng.uniform(0.66, 0.95)
+            target_h_frac = rng.uniform(0.68, 0.95)
             target_zero_asp = rng.uniform(0.48, 0.72)
             angle = rng.uniform(-5.5, 5.5)
             perspective = rng.uniform(0.0, 0.045) if rng.random() < 0.55 else 0.0
@@ -1095,7 +1417,8 @@ def render_sample(
         condense = float(np.clip(target_zero_asp / zero_aspect, 0.65, 1.18)) * rng.uniform(0.92, 1.06)
         dilate = rng.uniform(*face.dilate_range)
         stencil = (regime != "this_cam") and (rng.random() < 0.05)
-        use_mech = (label in ("1", "4", "6", "9")) and (rng.random() < 0.16)
+        mech_prob = 0.30 if label in ("6", "9") else 0.16
+        use_mech = (label in ("1", "4", "6", "9")) and (rng.random() < mech_prob)
 
         mask = _render_warped_glyph(
             face,
@@ -1124,14 +1447,43 @@ def render_sample(
             mask = _tight_crop_mask(np.asarray(pil_m, dtype=np.float32) / 255.0, threshold=0.04)
             mh, mw = mask.shape
 
-        # Placement: zero margin allowed (edge-touching) while strictly keeping 0 clipped pixels
+        # Placement: zero margin allowed (edge-touching) while strictly keeping 0 clipped pixels.
+        # On 28% of valid digits with vertical slack, also render a 1-3.5 px faceplate lip while
+        # keeping 100% of glyph ink strictly inside the aperture so the model cannot equate a
+        # faceplate margin alone with class N.
         slack_x = w_ss - mw
         slack_y = h_ss - mh
         if slack_x < 0 or slack_y < 0:
             raise AssertionError(f"Glyph {label} ({mw}x{mh}) still exceeds frame ({w_ss}x{h_ss})")
 
-        if rng.random() < 0.15:
-            # Deliberately touch one edge with zero margin (still 100% inside!)
+        ap_top = 0
+        ap_bot = 0
+        ap_left = 0
+        ap_right = 0
+        if framed_loose_roi and slack_y >= 8 * SS:
+            # Thick 4-sided recessed meter window frame around a centered intact digit
+            max_v = min(round(12.0 * SS), (slack_y - 2 * SS) // 2)
+            if max_v >= 3 * SS:
+                ap_top = int(rng.integers(3 * SS, max_v + 1))
+                ap_bot = int(rng.integers(3 * SS, max_v + 1))
+            if slack_x >= 6 * SS and rng.random() < 0.75:
+                max_h = min(round(5.5 * SS), (slack_x - 2 * SS) // 2)
+                if max_h >= 2 * SS:
+                    ap_left = int(rng.integers(2 * SS, max_h + 1))
+                    ap_right = int(rng.integers(2 * SS, max_h + 1))
+            aperture = (ap_left, ap_top, w_ss - ap_right, h_ss - ap_bot)
+        elif slack_y >= 4 * SS and rng.random() < 0.28:
+            max_lip = min(round(3.5 * SS), slack_y // 2)
+            ap_top = int(rng.integers(SS, max_lip + 1)) if rng.random() < 0.8 else 0
+            rem = slack_y - ap_top
+            if rem >= 2 * SS and rng.random() < 0.55:
+                ap_bot = int(rng.integers(SS, min(round(3.5 * SS), rem) + 1))
+            aperture = (0, ap_top, w_ss, h_ss - ap_bot)
+
+        ap_slack_x = (w_ss - ap_right - ap_left) - mw
+        ap_slack_y = (h_ss - ap_bot - ap_top) - mh
+        if mh >= 0.76 * h_ss and ap_top == 0 and ap_bot == 0 and rng.random() < 0.12:
+            # Deliberately touch one edge on tall tight-ROI digits (still 100% inside!)
             edge = int(rng.integers(0, 4))
             x0 = int(rng.integers(0, slack_x + 1)) if slack_x > 0 else 0
             y0 = int(rng.integers(0, slack_y + 1)) if slack_y > 0 else 0
@@ -1144,19 +1496,33 @@ def render_sample(
             else:
                 y0 = slack_y
         elif regime == "this_cam":
-            # Real-this-cam framing: roughly centered horizontally, biased slightly upward
-            cx_target = slack_x * 0.5 + rng.uniform(-1.5, 2.0) * SS
-            cy_target = slack_y * rng.uniform(0.15, 0.55)
-            x0 = int(np.clip(round(cx_target), 0, slack_x))
-            y0 = int(np.clip(round(cy_target), 0, slack_y))
+            # Real-this-cam framing: roughly centered horizontally, slightly above/around vertical center
+            cx_target = ap_left + ap_slack_x * 0.5 + rng.uniform(-1.5, 2.0) * SS
+            cy_target = ap_top + ap_slack_y * rng.uniform(0.20, 0.62)
+            x0 = int(np.clip(round(cx_target), ap_left, ap_left + ap_slack_x))
+            y0 = int(np.clip(round(cy_target), ap_top, ap_top + ap_slack_y))
+        elif framed_loose_roi or mh < 0.76 * h_ss:
+            # Loose/framed ROI box around a smaller digit: strictly centered inside the window
+            x0 = int(np.clip(round(ap_left + ap_slack_x * rng.beta(3.5, 3.5)), ap_left, ap_left + ap_slack_x))
+            y0 = int(np.clip(round(ap_top + ap_slack_y * rng.beta(3.8, 3.8)), ap_top, ap_top + ap_slack_y))
         else:
             # Normal distribution around center covering full valid interior
-            x0 = int(np.clip(round(slack_x * rng.beta(2.0, 2.0)), 0, slack_x))
-            y0 = int(np.clip(round(slack_y * rng.beta(1.8, 2.2)), 0, slack_y))
+            x0 = int(np.clip(round(ap_left + ap_slack_x * rng.beta(2.0, 2.0)), ap_left, ap_left + ap_slack_x))
+            y0 = int(np.clip(round(ap_top + ap_slack_y * rng.beta(2.0, 2.2)), ap_top, ap_top + ap_slack_y))
 
-        clipped_pixels = _paste_count_clipped(canvas, mask, x0, y0)
+        clipped_pixels = _paste_count_clipped(canvas, mask, x0, y0, aperture=aperture)
         if clipped_pixels != 0:
             raise AssertionError(f"Digit {label} clipped {clipped_pixels} pixels")
+
+        # Optional thin horizontal LCD status bar well above 7/14-segment LCD digits
+        if face.family.startswith("DSEG") and (y0 - ap_top) >= round(4.5 * SS) and rng.random() < 0.35:
+            bar_h = max(1, round(rng.uniform(0.9, 1.8) * SS))
+            bar_y = max(ap_top + SS, y0 - round(rng.uniform(2.5, 4.5) * SS) - bar_h)
+            bar_w = max(4 * SS, round(mw * rng.uniform(0.45, 0.90)))
+            bar_x = int(np.clip(x0 + (mw - bar_w) // 2, ap_left, max(ap_left, w_ss - ap_right - bar_w)))
+            canvas[bar_y : bar_y + bar_h, bar_x : bar_x + bar_w] = np.maximum(
+                canvas[bar_y : bar_y + bar_h, bar_x : bar_x + bar_w], rng.uniform(0.55, 0.92)
+            )
 
         bbox_native = (
             int(x0 // SS),
@@ -1170,7 +1536,7 @@ def render_sample(
 
     else:
         # --- Class N (class 10): mid-turn, clipped, smeared, degraded, or blank ---
-        target_h_frac = rng.uniform(0.72, 0.94)
+        target_h_frac = rng.uniform(0.75, 0.94)
         target_zero_asp = rng.uniform(0.50, 0.68)
         condense = float(np.clip(target_zero_asp / zero_aspect, 0.72, 1.15))
         dilate = rng.uniform(*face.dilate_range)
@@ -1180,22 +1546,38 @@ def render_sample(
         v_fore = rng.uniform(0.08, 0.32)
 
         if bucket in ("mid_turn", "smeared"):
-            # Two consecutive (or occasionally arbitrary) digits scrolling vertically on the drum
+            # Two consecutive (or occasionally arbitrary) digits scrolling vertically on the drum.
+            # On 55% of mid-turn wheels, include a 1-5.5 native-px physical window aperture overhang
+            # inside the ROI crop, plus realistic wide mechanical drum pitches (1.22-1.46x) where
+            # one digit is partially hidden behind the bezel while its neighbor barely peeks in.
+            ap_top = 0
+            ap_bot = 0
+            if bucket == "mid_turn" and rng.random() < 0.55:
+                ap_top = round(rng.uniform(1.0, 5.5) * SS) if rng.random() < 0.80 else 0
+                ap_bot = round(rng.uniform(1.0, 5.5) * SS) if (ap_top == 0 or rng.random() < 0.65) else 0
+                aperture = (0, ap_top, w_ss, h_ss - ap_bot)
+            ap_h = max(round(0.65 * h_ss), (h_ss - ap_bot) - ap_top)
+            ap_mid = ap_top + ap_h * 0.5
+
             d1 = int(rng.integers(0, 10))
-            d2 = (d1 + 1) % 10 if rng.random() < 0.82 else int(rng.choice([k for k in range(10) if k != d1]))
-            # 35% subtle peek-in transitions (primary digit shifted off-center while neighbor
-            # peeks 4-12 native px into top/bottom); 65% classic 24%-76% mid-turn splits.
-            if bucket == "mid_turn" and rng.random() < 0.35:
-                pitch = rng.uniform(0.96, 1.12) * h_ss
-                phase = rng.uniform(0.14, 0.24) if rng.random() < 0.5 else rng.uniform(0.76, 0.86)
+            d2 = (d1 + 1) % 10 if rng.random() < 0.84 else int(rng.choice([k for k in range(10) if k != d1]))
+            u_mode = rng.random()
+            if bucket == "mid_turn" and u_mode < 0.36:
+                # Wide drum pitch (mechanical counter dead-zone between consecutive numerals)
+                pitch = rng.uniform(1.22, 1.46) * ap_h
+                phase = rng.uniform(0.20, 0.80)
+            elif bucket == "mid_turn" and u_mode < 0.62:
+                # Subtle peek-in transition
+                pitch = rng.uniform(0.96, 1.14) * ap_h
+                phase = rng.uniform(0.15, 0.25) if rng.random() < 0.5 else rng.uniform(0.75, 0.85)
             else:
-                pitch = rng.uniform(1.04, 1.28) * h_ss
+                pitch = rng.uniform(1.04, 1.26) * ap_h
                 phase = rng.uniform(0.24, 0.76)
-            cy_top = (0.5 - phase) * pitch + (h_ss - pitch) * 0.5
+            cy_top = ap_mid - phase * pitch
             cy_bot = cy_top + pitch
             x_jitter = rng.uniform(-0.08, 0.08) * w_ss
             for char, cy_ss in ((str(d1), cy_top), (str(d2), cy_bot)):
-                use_mech = (char in ("1", "4", "6", "9")) and (rng.random() < 0.14)
+                use_mech = (char in ("1", "4", "6", "9")) and (rng.random() < 0.26)
                 m = _render_warped_glyph(
                     face,
                     char,
@@ -1212,13 +1594,16 @@ def render_sample(
                 )
                 x0 = round(w_ss * 0.5 + x_jitter - m.shape[1] * 0.5)
                 y0 = round(cy_ss - m.shape[0] * 0.5)
-                clipped_pixels += _paste_count_clipped(canvas, m, x0, y0)
+                clipped_pixels += _paste_count_clipped(canvas, m, x0, y0, aperture=aperture)
             if bucket == "smeared":
                 smear_px = rng.uniform(7.5, 16.0)
 
         elif bucket == "clipped":
-            # Single digit cut by at least one frame edge (12%-52% cut off)
+            # Single digit cut by at least one window-aperture or crop edge (14%-54% cut off).
+            # 60% of vertical clips occur against an in-frame 1-6.5 native-px faceplate overhang
+            # (matching real user ROIs that include 2-4 px of plastic bezel above/below the cutout).
             char = str(int(rng.integers(0, 10)))
+            use_mech = (char in ("1", "4", "6", "9")) and (rng.random() < 0.32)
             m = _render_warped_glyph(
                 face,
                 char,
@@ -1231,23 +1616,36 @@ def render_sample(
                 v_fore,
                 False,
                 rng,
+                use_mech_variant=use_mech,
             )
             mh, mw = m.shape
-            cut_frac = rng.uniform(0.16, 0.52)
-            side = str(rng.choice(("top", "bottom", "left", "right"), p=(0.30, 0.30, 0.20, 0.20)))
+            cut_frac = rng.uniform(0.14, 0.54)
+            side = str(rng.choice(("top", "bottom", "left", "right"), p=(0.38, 0.38, 0.12, 0.12)))
+            in_frame = rng.random() < (0.60 if side in ("top", "bottom") else 0.40)
+
             if side == "top":
-                y0 = -max(round(3.5 * SS), round(cut_frac * mh))
+                ap_top = round(rng.uniform(1.0, 6.5) * SS) if in_frame else 0
+                ap_bot = round(rng.uniform(0.8, 3.8) * SS) if (in_frame and rng.random() < 0.45) else 0
+                aperture = (0, ap_top, w_ss, h_ss - ap_bot)
+                y0 = ap_top - max(round(3.0 * SS), round(cut_frac * mh))
                 x0 = round((w_ss - mw) * 0.5 + rng.uniform(-0.12, 0.12) * w_ss)
             elif side == "bottom":
-                y0 = h_ss - mh + max(round(3.5 * SS), round(cut_frac * mh))
+                ap_bot = round(rng.uniform(1.0, 6.5) * SS) if in_frame else 0
+                ap_top = round(rng.uniform(0.8, 3.8) * SS) if (in_frame and rng.random() < 0.45) else 0
+                aperture = (0, ap_top, w_ss, h_ss - ap_bot)
+                y0 = (h_ss - ap_bot) - mh + max(round(3.0 * SS), round(cut_frac * mh))
                 x0 = round((w_ss - mw) * 0.5 + rng.uniform(-0.12, 0.12) * w_ss)
             elif side == "left":
-                x0 = -max(round(3.5 * SS), round(cut_frac * mw))
+                ap_left = round(rng.uniform(1.0, 4.5) * SS) if in_frame else 0
+                aperture = (ap_left, 0, w_ss, h_ss)
+                x0 = ap_left - max(round(3.5 * SS), round(cut_frac * mw))
                 y0 = round((h_ss - mh) * 0.5 + rng.uniform(-0.10, 0.10) * h_ss)
             else:
-                x0 = w_ss - mw + max(round(3.5 * SS), round(cut_frac * mw))
+                ap_right = round(rng.uniform(1.0, 4.5) * SS) if in_frame else 0
+                aperture = (0, 0, w_ss - ap_right, h_ss)
+                x0 = (w_ss - ap_right) - mw + max(round(3.5 * SS), round(cut_frac * mw))
                 y0 = round((h_ss - mh) * 0.5 + rng.uniform(-0.10, 0.10) * h_ss)
-            clipped_pixels = _paste_count_clipped(canvas, m, x0, y0)
+            clipped_pixels = _paste_count_clipped(canvas, m, x0, y0, aperture=aperture)
 
             # Occasionally include a sliver of the neighbouring wheel on horizontal clipping
             if side in ("left", "right") and rng.random() < 0.35:
@@ -1258,7 +1656,7 @@ def render_sample(
                 ox0 = w_ss - round(rng.uniform(0.12, 0.32) * om.shape[1]) if side == "left" else -round(
                     rng.uniform(0.68, 0.88) * om.shape[1]
                 )
-                _paste_count_clipped(canvas, om, ox0, y0)
+                _paste_count_clipped(canvas, om, ox0, y0, aperture=aperture)
 
         elif bucket == "degraded":
             # Illegible digit: severe fade, blinding glare, extreme defocus, or heavy grime
@@ -1289,6 +1687,83 @@ def render_sample(
                 ink_rgb = bg_rgb + (ink_rgb - bg_rgb) * rng.uniform(0.06, 0.16)
                 extra_blur = rng.uniform(1.8, 3.0)
 
+        elif bucket == "occluded":
+            # Large opaque dirt/condensation/scratch blotch obscuring >=40% of the digit
+            char = str(int(rng.integers(0, 10)))
+            m = _render_warped_glyph(
+                face, char, target_h_frac * h_ss, condense, dilate, angle, perspective, h_curve, v_fore, False, rng
+            )
+            mh, mw = m.shape
+            x0 = round((w_ss - mw) * 0.5 + rng.uniform(-0.08, 0.08) * w_ss)
+            y0 = round((h_ss - mh) * 0.5 + rng.uniform(-0.08, 0.08) * h_ss)
+            _paste_count_clipped(canvas, m, x0, y0)
+            heavy_dirt = True
+            # Erase a large irregular patch directly across the glyph core
+            occ_y0 = int(rng.uniform(0.10, 0.45) * h_ss)
+            occ_y1 = min(h_ss, occ_y0 + int(rng.uniform(0.38, 0.62) * h_ss))
+            occ_x0 = int(rng.uniform(0.05, 0.35) * w_ss)
+            occ_x1 = min(w_ss, occ_x0 + int(rng.uniform(0.55, 0.85) * w_ss))
+            canvas[occ_y0:occ_y1, occ_x0:occ_x1] *= rng.uniform(0.0, 0.08)
+            extra_blur = rng.uniform(1.0, 2.2)
+
+        elif bucket == "glare_washout":
+            # Intense specular LED reflection band cutting across the digit
+            char = str(int(rng.integers(0, 10)))
+            m = _render_warped_glyph(
+                face, char, target_h_frac * h_ss, condense, dilate, angle, perspective, h_curve, v_fore, False, rng
+            )
+            mh, mw = m.shape
+            x0 = round((w_ss - mw) * 0.5 + rng.uniform(-0.08, 0.08) * w_ss)
+            y0 = round((h_ss - mh) * 0.5 + rng.uniform(-0.08, 0.08) * h_ss)
+            _paste_count_clipped(canvas, m, x0, y0)
+            blinding_glare = True
+            extra_blur = rng.uniform(0.8, 1.8)
+
+        elif bucket == "bezel_masked":
+            # Recessed window shutter / misaligned ROI bezel masking 16%-48% of the frame and
+            # clipping a shifted or centered digit at the housing overhang line.
+            char = str(int(rng.integers(0, 10)))
+            use_mech = (char in ("1", "4", "6", "9")) and (rng.random() < 0.30)
+            m = _render_warped_glyph(
+                face,
+                char,
+                target_h_frac * h_ss,
+                condense,
+                dilate,
+                angle,
+                perspective,
+                h_curve,
+                v_fore,
+                False,
+                rng,
+                use_mech_variant=use_mech,
+            )
+            mh, mw = m.shape
+            mask_side = str(rng.choice(("top", "bottom", "left", "right"), p=(0.40, 0.36, 0.12, 0.12)))
+            frac = rng.uniform(0.16, 0.44)
+            cut_frac = rng.uniform(0.28, 0.56)
+            if mask_side == "top":
+                ay0 = round(h_ss * frac)
+                aperture = (0, ay0, w_ss, h_ss)
+                y0 = ay0 - round(cut_frac * mh)
+                x0 = round((w_ss - mw) * 0.5 + rng.uniform(-0.10, 0.10) * w_ss)
+            elif mask_side == "bottom":
+                ay1 = round(h_ss * (1.0 - frac))
+                aperture = (0, 0, w_ss, ay1)
+                y0 = ay1 - mh + round(cut_frac * mh)
+                x0 = round((w_ss - mw) * 0.5 + rng.uniform(-0.10, 0.10) * w_ss)
+            elif mask_side == "left":
+                ax0 = round(w_ss * frac)
+                aperture = (ax0, 0, w_ss, h_ss)
+                x0 = ax0 - round(cut_frac * mw)
+                y0 = round((h_ss - mh) * 0.5 + rng.uniform(-0.08, 0.08) * h_ss)
+            else:
+                ax1 = round(w_ss * (1.0 - frac))
+                aperture = (0, 0, ax1, h_ss)
+                x0 = ax1 - mw + round(cut_frac * mw)
+                y0 = round((h_ss - mh) * 0.5 + rng.uniform(-0.08, 0.08) * h_ss)
+            clipped_pixels = _paste_count_clipped(canvas, m, x0, y0, aperture=aperture)
+
         else:
             # Blank / empty window (plain drum, dark/bright occluded camera, bezel only)
             if rng.random() < 0.35:
@@ -1305,6 +1780,7 @@ def render_sample(
     img = np.broadcast_to(bg_rgb, (h_ss, w_ss, 3)).astype(np.float32).copy()
     img = img + (ink_rgb[None, None, :] - img) * density[:, :, None]
 
+    _paint_aperture_overhang(img, aperture, bg_rgb, regime, rng)
     _add_drum_ticks_and_bezel_frame(img, ink_rgb, regime, rng, is_mid_turn=(bucket == "mid_turn"))
 
     mult, spec = _drum_shading(h_ss, w_ss, regime, rng)
