@@ -1,7 +1,7 @@
-[![Build](https://github.com/fabianwimberger/esp32-s3-analog-meter-reader/actions/workflows/build.yml/badge.svg)](https://github.com/fabianwimberger/esp32-s3-analog-meter-reader/actions/workflows/build.yml)
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-
 # esp32-s3-analog-meter-reader
+
+[![CI](https://github.com/fabianwimberger/esp32-s3-analog-meter-reader/actions/workflows/build.yml/badge.svg)](https://github.com/fabianwimberger/esp32-s3-analog-meter-reader/actions/workflows/build.yml)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 ![Overview page showing a live water meter reading with 5 digit wheels and 4 analog dials](firmware/docs/images/overview.png)
 
