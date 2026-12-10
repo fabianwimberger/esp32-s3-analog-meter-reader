@@ -481,6 +481,7 @@ const dashFrame = document.createElement('canvas');
 const dashCtx = dashFrame.getContext('2d');
 let dashRois = [];
 let dashTimer = null;
+let dashFrameTimer = null;
 // The device ends a camera session after 10 minutes; pause just before that.
 const STREAM_LIMIT_MS = 9.5 * 60 * 1000;
 // The live view polls /capture (plain JPEGs): Chrome stops re-decoding a
@@ -615,6 +616,7 @@ function nextName(type) {
 function showStep(i) {
   document.body.classList.remove('loading', 'dash');
   clearInterval(dashTimer);
+  clearInterval(dashFrameTimer);
   $('dash-toggle').textContent = 'Overview';
   stepIdx = Math.max(0, Math.min(STEP_COUNT - 1, i));
   localStorage.setItem('meterStep', String(stepIdx));
@@ -1506,9 +1508,13 @@ function showDashboard(initialStatus) {
   else dashRefresh();
   dashLoadFrame(false);
   clearInterval(dashTimer);
+  clearInterval(dashFrameTimer);
   dashTimer = setInterval(() => {
     if (document.body.classList.contains('dash') && !document.hidden) dashRefresh();
   }, 5000);
+  dashFrameTimer = setInterval(() => {
+    if (document.body.classList.contains('dash') && !document.hidden) dashLoadFrame(false);
+  }, 60000);
 }
 
 $('dash-toggle').onclick = () => {
