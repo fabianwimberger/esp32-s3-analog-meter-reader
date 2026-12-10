@@ -71,16 +71,11 @@ jobs:
             - [Web installer](https://fabianwimberger.github.io/esp32-s3-analog-meter-reader/install/)
           files: dist/*
 
-  pages:
+  build-pages:
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
 
@@ -104,5 +99,15 @@ jobs:
         with:
           path: site
 
-      - id: deploy
+  deploy-pages:
+    needs: build-pages
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
         uses: actions/deploy-pages@v5
