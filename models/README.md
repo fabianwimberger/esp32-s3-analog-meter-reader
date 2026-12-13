@@ -9,7 +9,7 @@ The I/O contract matches `firmware/components/classifier_decode`: 11 outputs for
 | Slot | Model | Input | Output | Size |
 | --- | --- | --- | --- | --- |
 | Digit | `models/digits/output/gendigits_0005_s2_q.tflite` | `30×48×3` int8 | 11-way (`0`–`9` + `N`) | 178 KiB |
-| Analog | `models/dials/output/gendials3_s2_q.tflite` | `48×48×3` int8 | 2 (`sin`, `cos`) | 363 KiB |
+| Analog | `models/dials/output/gendials4_s2_q.tflite` | `48×48×3` int8 | 2 (`sin`, `cos`) | 371 KiB |
 
 All exported models pass `verify_firmware_ops` using only the ops registered in `firmware/components/classifier/classifier.cc`.
 
@@ -17,7 +17,7 @@ All exported models pass `verify_firmware_ops` using only the ops registered in 
 
 - `common/` — shared utilities: image loading and label parsing (`data.py`), PyTorch training and int8 TFLite export (`torch_train.py`, `torch_export.py`), firmware-exact `stb_image_resize2` resampling (`resize.py`), capture-group splitting (`split.py`), evaluation (`evaluate.py`), naming (`naming.py`), and 0–100 sin/cos angle scaling (`scale100.py`).
 - `scripts/generate_digits.py` & `scripts/train_gendigits.py` — procedural digit-wheel renderer (36 font families, cylindrical drum shading, in-frame aperture clipping, glare/blur/noise disturbances) and int8 trainer/exporter.
-- `scripts/render_dials_v2.py` & `scripts/train_gendials_v2.py` — procedural analog-dial renderer (20 dial styles, 13 needle geometries, angle-exact homography, dome/shadow/glare/haze disturbances) and int8 trainer/exporter.
+- `scripts/render_dials_v2.py` & `scripts/train_gendials_v2.py` — procedural analog-dial renderer (21 dial styles, 14 needle geometries, angle-exact homography, dome/shadow/glare/haze disturbances) and int8 trainer/exporter.
 - `tests/` — `pytest` suite covering generators, firmware-exact resize golden data, and dataset splitting.
 
 ## Commands
