@@ -7,13 +7,14 @@
 
 #include "config_codec.h"
 
-// Publishes the flat topic scheme (and Home Assistant discovery) of the
-// AI-on-the-edge device this firmware can replace, so an existing HA
-// installation keeps its `watermeter` device and its 17 entities: values
-// live in one topic each under `watermeter/`, keyed by unique_id
-// "watermeter-<metric>". `device_id` is only the MQTT client ID (and the
-// source of the topics the old scheme left behind); the HA identity is
-// fixed by net_mqtt_payload's MQTT_DEVICE_IDENTIFIER.
+// Publishes the flat topic scheme (and Home Assistant discovery) under
+// the configured device name (cfg's effective name, "watermeter" by
+// default): values live in one topic each under "<device_name>/", keyed
+// by unique_id "<device_name>-<metric>". With the default name an
+// existing HA installation keeps its `watermeter` device and its 17
+// entities; a second meter sets its own name and becomes its own HA
+// device. `device_id` is only the MQTT client ID (and the source of
+// the topics the old scheme left behind).
 //
 // Call once, after STA WiFi is up, when cfg->enabled.
 // `read_interval_ms` is published as the `interval` entity (minutes).

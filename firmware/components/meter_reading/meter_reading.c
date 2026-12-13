@@ -1,6 +1,7 @@
 #include "meter_reading.h"
 
 #include <math.h>
+#include <stddef.h>
 
 static double wrap(double x, double period)
 {
@@ -18,6 +19,48 @@ float meter_analog_value(const meter_analog_scale_t *scale, float angle)
     double delta = wrap(scale->ccw ? scale->min_angle - angle : angle - scale->min_angle, 360.0);
     if (delta > sweep) {
         delta = (delta - sweep) < (360.0 - delta) ? sweep : 0.0;
+    }
+
+    if (scale->intermediates != NULL && scale->intermediate_count > 0 && scale->max_value != scale->min_value) {
+        // Piecewise-linear through the intermediates, in directed offset
+        // space from min_angle. Validate all points first (offsets
+        // strictly increasing inside the sweep, values monotonic in
+        // travel order, endpoint strictly beyond the last point); any
+        // invalid point abandons the piecewise path for the two-point
+        // line, matching config normalize dropping such points.
+        double dir = scale->max_value > scale->min_value ? 1.0 : -1.0;
+        double prev_offset = 0.0;
+        double prev_value = scale->min_value;
+        bool valid = true;
+        for (int i = 0; i < scale->intermediate_count; i++) {
+            const meter_scale_point_t *p = &scale->intermediates[i];
+            double off = wrap(scale->ccw ? scale->min_angle - p->angle : p->angle - scale->min_angle, 360.0);
+            if (!(off > prev_offset && off < sweep) || (p->value - prev_value) * dir <= 0.0) {
+                valid = false;
+                break;
+            }
+            prev_offset = off;
+            prev_value = p->value;
+        }
+        if (valid && (scale->max_value - prev_value) * dir <= 0.0) {
+            valid = false;
+        }
+        if (valid) {
+            prev_offset = 0.0;
+            prev_value = scale->min_value;
+            for (int i = 0; i < scale->intermediate_count; i++) {
+                const meter_scale_point_t *p = &scale->intermediates[i];
+                double off = wrap(scale->ccw ? scale->min_angle - p->angle : p->angle - scale->min_angle, 360.0);
+                if (delta <= off) {
+                    return (float)(prev_value + (p->value - prev_value) * (delta - prev_offset) /
+                                                  (off - prev_offset));
+                }
+                prev_offset = off;
+                prev_value = p->value;
+            }
+            return (float)(prev_value + (scale->max_value - prev_value) * (delta - prev_offset) /
+                                          (sweep - prev_offset));
+        }
     }
     return (float)(scale->min_value + (scale->max_value - scale->min_value) * delta / sweep);
 }

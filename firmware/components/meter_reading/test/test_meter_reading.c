@@ -36,6 +36,59 @@ TEST_CASE("a partial gauge sweeping across 12 o'clock maps and snaps its dead zo
     TEST_ASSERT_FLOAT_WITHIN(1e-3f, 0.0f, meter_analog_value(&gauge, 198.0f));
 }
 
+TEST_CASE("piecewise scale interpolates through intermediate points", "[meter_reading]")
+{
+    // 0..4 bar over the 270-degree sweep 225 -> 135 clockwise; marks at
+    // 1/2/3 sit at 292.5 / 0 / 67.5 degrees.
+    static const meter_scale_point_t points[] = { { 292.5f, 1 }, { 0.0f, 2 }, { 67.5f, 3 } };
+    meter_analog_scale_t gauge = { .min_angle = 225.0f, .max_angle = 135.0f, .min_value = 0, .max_value = 4,
+                                   .intermediates = points, .intermediate_count = 3 };
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 0.0f, meter_analog_value(&gauge, 225.0f));
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 1.0f, meter_analog_value(&gauge, 292.5f));
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 2.0f, meter_analog_value(&gauge, 0.0f));
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 3.0f, meter_analog_value(&gauge, 67.5f));
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 4.0f, meter_analog_value(&gauge, 135.0f));
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 1.5f, meter_analog_value(&gauge, 326.25f));
+    // Dead-zone snapping is preserved.
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 200.0f / 50.0f, meter_analog_value(&gauge, 162.0f));
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 0.0f, meter_analog_value(&gauge, 198.0f));
+}
+
+TEST_CASE("piecewise scale departs from linear between points", "[meter_reading]")
+{
+    // The 2-bar mark sits 10 degrees past its linear position, so the
+    // top of the dial reads low until the needle reaches it.
+    static const meter_scale_point_t points[] = { { 292.5f, 1 }, { 10.0f, 2 }, { 67.5f, 3 } };
+    meter_analog_scale_t gauge = { .min_angle = 225.0f, .max_angle = 135.0f, .min_value = 0, .max_value = 4,
+                                   .intermediates = points, .intermediate_count = 3 };
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 1.87097f, meter_analog_value(&gauge, 0.0f));
+}
+
+TEST_CASE("piecewise full-turn and counterclockwise dials", "[meter_reading]")
+{
+    static const meter_scale_point_t points[] = { { 180.0f, 4 } };
+    meter_analog_scale_t dial = { .min_angle = 0, .max_angle = 0, .min_value = 0, .max_value = 10,
+                                  .intermediates = points, .intermediate_count = 1 };
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 2.0f, meter_analog_value(&dial, 90.0f));
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 4.0f, meter_analog_value(&dial, 180.0f));
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 7.0f, meter_analog_value(&dial, 270.0f));
+
+    static const meter_scale_point_t ccw_points[] = { { 270.0f, 2 } };
+    meter_analog_scale_t ccw_dial = { .min_angle = 0, .max_angle = 0, .min_value = 0, .max_value = 10,
+                                      .ccw = true, .intermediates = ccw_points, .intermediate_count = 1 };
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 2.0f, meter_analog_value(&ccw_dial, 270.0f));
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 4.6667f, meter_analog_value(&ccw_dial, 180.0f));
+}
+
+TEST_CASE("invalid intermediate points fall back to the linear scale", "[meter_reading]")
+{
+    // Offsets decrease (145 then 140): not a usable piecewise scale.
+    static const meter_scale_point_t points[] = { { 10.0f, 50 }, { 5.0f, 100 } };
+    meter_analog_scale_t gauge = { .min_angle = 225.0f, .max_angle = 135.0f, .min_value = 0, .max_value = 200,
+                                   .intermediates = points, .intermediate_count = 2 };
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 100.0f, meter_analog_value(&gauge, 0.0f));
+}
+
 TEST_CASE("digit wheels compose into an integer or decimal reading", "[meter_reading]")
 {
     meter_position_t integer[3] = { { false, 1, 2 }, { false, 2, 1 }, { false, 3, 0 } };

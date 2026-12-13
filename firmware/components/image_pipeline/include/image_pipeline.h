@@ -48,6 +48,24 @@ int image_warp_bilinear(const uint8_t *src, int src_width, int src_height, int c
                         const img_affine_t *map, int x0, int y0, int width, int height,
                         uint8_t fill, uint8_t *dst);
 
+// Fills one row of the warp output (row `row` of the width x height rect
+// at x0,y0) exactly as image_warp_bilinear would. dst_row needs
+// width * channels bytes.
+void image_warp_row(const uint8_t *src, int src_width, int src_height, int channels,
+                    const img_affine_t *map, int x0, int y0, int width, int row,
+                    uint8_t fill, uint8_t *dst_row);
+
+// Warps the rect and resizes it to dst_width x dst_height in one pass,
+// without materializing the native-size crop: identical output to
+// image_warp_bilinear followed by image_resize. Peak extra memory is one
+// native row. *outside (if non-NULL) is set when any rect pixel center
+// maps outside the source (the same condition image_warp_bilinear counts;
+// affine extrema over a rect occur at its corners). False only on
+// allocation failure.
+bool image_warp_resize(const uint8_t *src, int src_width, int src_height, int channels,
+                       const img_affine_t *map, int x0, int y0, int width, int height,
+                       uint8_t fill, uint8_t *dst, int dst_width, int dst_height, bool *outside);
+
 // --- Resize --------------------------------------------------------------
 
 // Scales src to dst_width x dst_height with the vendored stb_image_resize2
