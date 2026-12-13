@@ -87,8 +87,8 @@ Capture -> Rotate -> Resize -> Classify -> Compose -> Publish/Upload
 ```
 
 - **Rotate**: all setup coordinates live in the *view* — the frame
-  rotated clockwise by `rotation` about its center (width/height swap
-  near 90/270) and mirrored if set. Each ROI is sampled through that
+  mirrored if set, then rotated clockwise by `rotation` about its center
+  (width/height swap near 90/270). Each ROI is sampled through that
   affine map bilinearly (`image_warp_bilinear`, the equivalent of
   upstream's AntiAliasing rotation — never nearest-neighbor). A ROI that
   leaves the frame is an error, never a silent garbage crop.

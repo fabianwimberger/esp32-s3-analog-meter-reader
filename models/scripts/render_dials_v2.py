@@ -14,8 +14,8 @@ Exact angle contract:
 
 Usage:
     .venv/bin/python scripts/render_dials_v2.py \
-        --out-dir ../datasets/dials/generated_v2 \
-        --count 50000 --seed 2026 --workers 8 --contact-sheet
+        --out-dir ../datasets/dials/generated \
+        --count 120000 --seed 2026 --workers 8 --contact-sheet
 """
 
 from __future__ import annotations
@@ -42,8 +42,9 @@ CANVAS_SIZE = 256
 STEPS_PER_REV = 100
 DEG_PER_STEP = 360.0 / STEPS_PER_REV
 
-# 20 diverse dial families summing to 1.00. At 100,000 images every style has an exact
-# multiple of 100 images (30 to 160 per step), ensuring 100/100 angle coverage per style.
+# 21 diverse dial families with relative weights summing to 1.20. At 120,000 images every
+# style has an exact multiple of 100 images (30 to 200 per step), ensuring 100/100 angle
+# coverage per style.
 STYLE_WEIGHTS: tuple[tuple[str, float], ...] = (
     ("meter_cluster_teardrop", 0.16),
     ("utility_plastic_mixed", 0.08),
@@ -65,6 +66,7 @@ STYLE_WEIGHTS: tuple[tuple[str, float], ...] = (
     ("dual_ring_gauge", 0.03),
     ("low_contrast_fogged", 0.03),
     ("glossy_glare_plastic", 0.03),
+    ("pressure_gauge", 0.20),
 )
 
 _FONT_CANDIDATES: dict[str, tuple[str, ...]] = {
@@ -324,7 +326,7 @@ def _draw_background_and_face(
     dark_face = effective_style == "white_on_black" or (
         effective_style in ("ticks_only_minimal", "cropped_occluded", "water_spotted", "orange_high_vis")
         and rng.random() < 0.30
-    )
+    ) or (effective_style == "pressure_gauge" and rng.random() < 0.12)
 
     # Choose base face material
     if effective_style in ("meter_cluster_teardrop", "utility_plastic_mixed", "glossy_glare_plastic"):
@@ -514,6 +516,133 @@ def _draw_background_and_face(
     }
 
 
+_ZONE_COLORS: tuple[tuple[int, int, int], ...] = (
+    (38, 128, 62),  # green
+    (52, 158, 84),
+    (196, 44, 40),  # red
+    (226, 180, 40),  # yellow
+    (40, 92, 172),  # blue
+    (222, 112, 32),  # orange
+)
+
+
+def _draw_pressure_gauge_face(
+    canvas: np.ndarray,
+    cx: float,
+    cy: float,
+    radius: float,
+    needle_deg: float,
+    dark_face: bool,
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, str]:
+    """Draw a partial-sweep gauge face: filled zones, limit mark, graded ticks, and print.
+
+    Filled sectors reach from the pivot outwards, so they compete with the needle for the
+    direction estimate. A share of them is placed over the needle on purpose.
+    """
+    S = CANVAS_SIZE
+    overlay = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    v = int(rng.uniform(205, 250) if dark_face else rng.uniform(16, 62))
+    ink = (v, v, min(255, v + 3), int(rng.uniform(205, 252)))
+
+    span_deg = float(rng.uniform(250.0, 280.0)) if rng.random() < 0.8 else float(rng.uniform(90.0, 250.0))
+    mid_deg = float(rng.uniform(-10.0, 10.0)) if rng.random() < 0.75 else float(rng.uniform(0.0, 360.0))
+    start_deg = mid_deg - span_deg / 2.0
+
+    def sector(r_out: float, r_in: float, a0: float, a1: float, fill: tuple[int, ...]) -> None:
+        angles = np.linspace(a0, a1, max(8, int(abs(a1 - a0) / 3.0)))
+        outer = [_clock_unit(float(a)) for a in angles]
+        pts = [(cx + r_out * ux, cy + r_out * uy) for ux, uy in outer]
+        pts += [(cx + r_in * ux, cy + r_in * uy) for ux, uy in reversed(outer)]
+        draw.polygon(pts, fill=fill)
+
+    # Coloured zones: filled sectors from the pivot, or bands near the rim
+    zone_r = rng.random()
+    if zone_r < 0.85:
+        filled = zone_r < 0.62
+        for _ in range(int(rng.choice([1, 1, 1, 2, 3]))):
+            width = float(rng.uniform(18.0, 120.0))
+            if rng.random() < 0.40:
+                a0 = needle_deg - width * float(rng.uniform(-0.1, 1.1))
+            else:
+                a0 = start_deg + float(rng.uniform(0.0, max(span_deg - width, 1.0)))
+            color = _ZONE_COLORS[int(rng.integers(0, len(_ZONE_COLORS)))]
+            fill = (*color, int(rng.uniform(170, 255)))
+            if filled:
+                r_in = radius * float(rng.uniform(0.08, 0.25)) if rng.random() < 0.25 else 0.0
+                sector(radius * float(rng.uniform(0.32, 0.72)), r_in, a0, a0 + width, fill)
+            else:
+                r_out = radius * float(rng.uniform(0.70, 0.96))
+                sector(r_out, r_out - radius * float(rng.uniform(0.05, 0.16)), a0, a0 + width, fill)
+
+    # Graded ticks with heavy blocks at the numbered marks
+    n_major = int(rng.choice([2, 3, 4, 4, 5, 6, 8, 10]))
+    sub = int(rng.choice([2, 5, 10, 10]))
+    r_out = radius * float(rng.uniform(0.86, 0.96))
+    minor_len = radius * float(rng.uniform(0.06, 0.12))
+    major_len = minor_len * float(rng.uniform(1.3, 2.2))
+    minor_w = max(1, round(radius * rng.uniform(0.010, 0.018)))
+    major_w = max(2, round(radius * rng.uniform(0.018, 0.045)))
+    n_ticks = n_major * sub
+    for i in range(n_ticks + 1):
+        ux, uy = _clock_unit(start_deg + span_deg * i / n_ticks)
+        major = i % sub == 0
+        r_in = r_out - (major_len if major else minor_len)
+        draw.line(
+            [(cx + r_in * ux, cy + r_in * uy), (cx + r_out * ux, cy + r_out * uy)],
+            fill=ink,
+            width=major_w if major else minor_w,
+        )
+
+    # Single coloured limit mark at the rim
+    if rng.random() < 0.45:
+        ux, uy = _clock_unit(start_deg + span_deg * float(rng.uniform(0.3, 1.0)))
+        r_in = r_out - radius * float(rng.uniform(0.15, 0.28))
+        draw.line(
+            [(cx + r_in * ux, cy + r_in * uy), (cx + r_out * ux, cy + r_out * uy)],
+            fill=(int(rng.uniform(170, 225)), int(rng.uniform(25, 60)), int(rng.uniform(25, 60)), 245),
+            width=max(2, round(radius * rng.uniform(0.03, 0.06))),
+        )
+
+    def text(txt: str, x: float, y: float, size: float, family: str = "sans") -> None:
+        font = _get_font(family, max(8, int(size)), rng)
+        bbox = draw.textbbox((0, 0), txt, font=font)
+        draw.text(
+            (x - (bbox[0] + bbox[2]) / 2, y - (bbox[1] + bbox[3]) / 2), txt, fill=ink, font=font
+        )
+
+    num_r = r_out - major_len - radius * float(rng.uniform(0.10, 0.17))
+    num_size = radius * float(rng.uniform(0.13, 0.22))
+    family = str(rng.choice(["condensed", "sans", "sans"]))
+    unit_step = float(rng.choice([0.2, 0.5, 1, 1, 1, 2, 5, 10, 20]))
+    for k in range(n_major + 1):
+        ux, uy = _clock_unit(start_deg + span_deg * k / n_major)
+        text(f"{k * unit_step:g}", cx + num_r * ux, cy + num_r * uy, num_size, family)
+
+    # Unit, maker, serial, and fixing screws, mostly in the gap below the pivot
+    if rng.random() < 0.85:
+        unit = str(rng.choice(["bar", "bar", "psi", "kPa", "MPa", "°C", "mbar"]))
+        text(unit, cx, cy + radius * float(rng.uniform(0.42, 0.75)), radius * float(rng.uniform(0.10, 0.18)))
+    if rng.random() < 0.65:
+        letters = "".join(chr(65 + int(c)) for c in rng.integers(0, 26, int(rng.integers(4, 9))))
+        text(letters, cx, cy + radius * float(rng.uniform(0.28, 0.45)), radius * float(rng.uniform(0.09, 0.16)))
+    if rng.random() < 0.45:
+        serial = "".join(str(int(d)) for d in rng.integers(0, 10, int(rng.integers(5, 10))))
+        text(serial, cx, cy + radius * float(rng.uniform(0.18, 0.30)), radius * float(rng.uniform(0.07, 0.12)), "mono")
+    canvas = _alpha_composite(canvas, np.array(overlay))
+    if rng.random() < 0.45:
+        sep = radius * float(rng.uniform(0.12, 0.28))
+        sy = cy + radius * float(rng.uniform(0.40, 0.62))
+        screw_r = max(2, round(radius * rng.uniform(0.03, 0.06)))
+        shade = float(rng.uniform(95, 190))
+        for side in (-1.0, 1.0):
+            center = (round(cx + side * sep), round(sy))
+            cv2.circle(canvas, center, screw_r, (shade, shade, shade), -1, lineType=cv2.LINE_AA)
+            cv2.circle(canvas, center, screw_r, (50.0, 50.0, 50.0), 1, lineType=cv2.LINE_AA)
+    return canvas, "partial_sweep"
+
+
 def _draw_scale_and_numerals(
     canvas: np.ndarray,
     effective_style: str,
@@ -522,8 +651,11 @@ def _draw_scale_and_numerals(
     radius: float,
     meta: dict,
     rng: np.random.Generator,
+    needle_deg: float = 0.0,
 ) -> tuple[np.ndarray, str]:
     """Draw ticks, chapter rings, color zones, and numerals with diverse scale types."""
+    if effective_style == "pressure_gauge":
+        return _draw_pressure_gauge_face(canvas, cx, cy, radius, needle_deg, meta["dark_face"], rng)
     S = CANVAS_SIZE
     dark_face = meta["dark_face"]
     overlay = Image.new("RGBA", (S, S), (0, 0, 0, 0))
@@ -790,6 +922,10 @@ def _pick_needle_color(effective_style: str, dark_face: bool, rng: np.random.Gen
         ]
         return pal[int(rng.integers(0, len(pal)))]
 
+    if effective_style == "pressure_gauge" and not dark_face and rng.random() < 0.75:
+        v = rng.uniform(14, 52)
+        return (v, v, v + rng.uniform(0, 6))
+
     # Mixed styles
     if dark_face:
         pal = [
@@ -820,6 +956,18 @@ def _choose_needle_spec(
             color_rgb=col,
             tail_radius=0.0,
             hub_style="plain_hub",
+        )
+
+    if effective_style == "pressure_gauge":
+        long_tail = rng.random() < 0.80
+        return NeedleSpec(
+            shape="long_tail" if long_tail else str(rng.choice(["straight_tapered", "counterweight", "arrow"])),
+            tip_radius=radius * rng.uniform(0.72, 0.93),
+            hub_radius=radius * rng.uniform(0.08, 0.17),
+            color_rgb=col,
+            tail_radius=radius * (rng.uniform(0.26, 0.60) if long_tail else rng.uniform(0.14, 0.34)),
+            hub_style=str(rng.choice(["rivet", "rivet", "domed_collar", "dark_cap", "slotted_screw", "plain_hub"])),
+            counterweight_kind=str(rng.choice(["disc", "ring", "spade"])),
         )
 
     if effective_style == "utility_plastic_mixed":
@@ -1074,6 +1222,26 @@ def _draw_needle_mask(
             pt(L, -tip_w),
             pt(hr * 0.4, -base_w),
         ]
+    elif spec.shape == "long_tail":
+        # Pressure-gauge pointer: thin tapered tip, tail wider than the blade with a round end
+        tail_w = hr * rng.uniform(0.40, 0.80)
+        neck_w = tail_w * rng.uniform(0.55, 1.0)
+        base_w = hr * rng.uniform(0.30, 0.60)
+        tip_w = rng.uniform(0.8, 2.0)
+        verts = [
+            pt(-tail, tail_w),
+            pt(0.0, neck_w),
+            pt(0.0, base_w),
+            pt(L, tip_w),
+            pt(L, -tip_w),
+            pt(0.0, -base_w),
+            pt(0.0, -neck_w),
+            pt(-tail, -tail_w),
+        ]
+        tail_end = pt(-tail, 0.0)
+        cv2.circle(
+            mask, (round(tail_end[0]), round(tail_end[1])), max(2, round(tail_w)), 255, -1, lineType=cv2.LINE_AA
+        )
     elif spec.shape == "bulbous_tail":
         # Chunky 3D plastic pointer with a large bulbous tail cylinder visually wider than the tip
         base_w = hr * rng.uniform(0.55, 0.82)
@@ -1726,6 +1894,11 @@ def render_one_dial(
         cx = S * (0.5 + rng.uniform(-0.11, 0.11))
         cy = S * (0.5 + rng.uniform(-0.11, 0.11))
         tilt_bias = (float(rng.uniform(-0.025, 0.025)), float(rng.uniform(-0.025, 0.025)))
+    elif effective_style == "pressure_gauge":
+        # One large dial that often fills the window beyond its edges
+        radius = S * rng.uniform(0.40, 0.60)
+        cx = S * (0.5 + rng.uniform(-0.07, 0.07))
+        cy = S * (0.5 + rng.uniform(-0.07, 0.07))
     else:
         radius = S * rng.uniform(0.35, 0.54)
         cx = S * (0.5 + rng.uniform(-0.10, 0.10))
@@ -1743,7 +1916,7 @@ def render_one_dial(
 
     # 1) Face, cluster context & scale
     canvas, meta = _draw_background_and_face(style, effective_style, cx, cy, radius, rng)
-    canvas, scale_kind = _draw_scale_and_numerals(canvas, effective_style, cx, cy, radius, meta, rng)
+    canvas, scale_kind = _draw_scale_and_numerals(canvas, effective_style, cx, cy, radius, meta, rng, target_deg)
 
     # 2) Needle & hub with exact pre-warp angle
     spec = _choose_needle_spec(effective_style, radius, meta["dark_face"], rng)
@@ -1753,6 +1926,10 @@ def render_one_dial(
     # 3) Partial occlusion
     if not clean_test and (effective_style == "cropped_occluded" or rng.random() < 0.10):
         canvas = _apply_occlusion(canvas, cx, cy, pre_deg, radius, rng)
+
+    # Deep-set gauges are lit from the side: grey face, low contrast
+    if not clean_test and effective_style == "pressure_gauge" and rng.random() < 0.50:
+        canvas = canvas * rng.uniform(0.45, 0.85) + rng.uniform(0.0, 22.0)
 
     # 4) Camera homography
     warped = cv2.warpPerspective(
@@ -2007,10 +2184,10 @@ def main() -> None:
     parser.add_argument(
         "--out-dir",
         type=Path,
-        default=Path("../datasets/dials/generated_v2"),
+        default=Path("../datasets/dials/generated"),
         help="output directory for v2 generated JPEG dial crops",
     )
-    parser.add_argument("--count", type=int, default=50000, help="total images to generate")
+    parser.add_argument("--count", type=int, default=120000, help="total images to generate")
     parser.add_argument("--seed", type=int, default=2026, help="deterministic PRNG seed")
     parser.add_argument("--workers", type=int, default=8, help="parallel worker processes")
     parser.add_argument("--contact-sheet", action="store_true", help="write contact_sheet_v2.jpg")

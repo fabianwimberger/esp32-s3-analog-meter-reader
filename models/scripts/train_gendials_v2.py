@@ -18,8 +18,8 @@ Key training upgrades over round one (`train_gendials.py`, left untouched):
 
 Usage:
     .venv/bin/python scripts/train_gendials_v2.py \
-        --gen-dir ../datasets/dials/generated_v2 \
-        --out-stem gendials3_s2 --epochs 75 --seed 42
+        --gen-dir ../datasets/dials/generated \
+        --out-stem gendials4_s2 --epochs 200 --seed 42
 """
 
 from __future__ import annotations
@@ -345,13 +345,13 @@ def _eval_tflite_full(mp: Path, paths: list[Path], labels: np.ndarray) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--size", choices=sorted(ARCHITECTURES), default="s2")
-    parser.add_argument("--out-stem", type=str, default="gendials3_s2")
-    parser.add_argument("--epochs", type=int, default=75)
+    parser.add_argument("--out-stem", type=str, default="gendials4_s2")
+    parser.add_argument("--epochs", type=int, default=200)
     parser.add_argument("--warmup-epochs", type=int, default=5)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--lr", type=float, default=1.2e-3)
     parser.add_argument("--weight-decay", type=float, default=2e-4)
-    parser.add_argument("--cos-weight", type=float, default=0.0)
+    parser.add_argument("--cos-weight", type=float, default=0.35)
     parser.add_argument("--ema-decay", type=float, default=0.995)
     parser.add_argument("--zoom", type=float, default=0.10)
     parser.add_argument("--shift", type=float, default=0.10)
@@ -364,7 +364,7 @@ def main() -> None:
     parser.add_argument("--val-frac", type=float, default=0.05)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--vram-limit-gb", type=float, default=4.0)
-    parser.add_argument("--gen-dir", type=Path, default=Path("../datasets/dials/generated_v2"))
+    parser.add_argument("--gen-dir", type=Path, default=Path("../datasets/dials/generated"))
     parser.add_argument("--cache-npz", type=Path, default=None, help="optional uint8 image cache")
     parser.add_argument("--raw-dir", type=Path, default=Path("models/dials/data/raw"))
     parser.add_argument("--output-dir", type=Path, default=Path("models/dials/output"))
