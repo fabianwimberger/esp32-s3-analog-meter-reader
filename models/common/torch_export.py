@@ -173,7 +173,9 @@ def _linear_relu_quantizer():
             propagate_annotation(model)
             return model
 
-    return LinearReluQuantizer().set_global(pt2e_quantizer.get_symmetric_quantization_config())
+    # Per channel: one scale per conv layer costs the dial model up to 2 degrees.
+    config = pt2e_quantizer.get_symmetric_quantization_config(is_per_channel=True)
+    return LinearReluQuantizer().set_global(config)
 
 
 def export_int8(
