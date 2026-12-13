@@ -354,8 +354,8 @@ body.dash #back, body.dash #next { display: none; }
 
   <h3>MQTT</h3>
   <p class="hint">Publishes each reading to Home Assistant (via MQTT
-  discovery) and to <code>watermeter/main/value</code> (plus diagnostic
-  topics). Works standalone without TFTP. Saving restarts the device.</p>
+  discovery) under the device name set below, plus diagnostic
+  topics. Works standalone without TFTP. Saving restarts the device.</p>
   <form id="mqtt-form">
     <label><input type="checkbox" name="enabled"> Enabled</label>
     <label>Broker host</label>
@@ -366,6 +366,8 @@ body.dash #back, body.dash #next { display: none; }
     <input name="username">
     <label>Password (leave empty to keep the current one)</label>
     <input name="password" type="password">
+    <label>Device name (Home Assistant device and topic prefix; a-z, 0-9, '-' and '_', empty = watermeter)</label>
+    <input name="device_name" placeholder="watermeter (default)">
     <label>Meter type (sets the Home Assistant device class and statistics)</label>
     <select name="meter_type">
       <option value="water">Water meter — m³, cumulative</option>
@@ -521,12 +523,12 @@ let dirty = false;
 
 function status(id, text) { $(id).textContent = text; }
 
-async function postJson(url, body) {
+async function postJson(url, body, timeoutMs = 10000) {
   // Small config POSTs must never leave the UI stuck on "Saving": time
   // out and retry once (a dropped keep-alive connection looks like a hang).
   for (let attempt = 0; attempt < 2; attempt++) {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 10000);
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
       const res = await fetch(url, {
         method: 'POST',
@@ -604,6 +606,13 @@ function markDirty() {
   syncSaveButton();
 }
 
+// A window outside the current view can never be read (the firmware
+// rejects it per-read); after a zoom/pan change the old coordinates may
+// no longer fit the new frame. Canvas is 300x150 until the first frame.
+function roiOutsideFrame(r) {
+  return canvas.width > 300 && (r.x < 0 || r.y < 0 || r.x + r.w > canvas.width || r.y + r.h > canvas.height);
+}
+
 function nextName(type) {
   const prefix = type === 'analog' ? 'ana' : 'dig';
   let n = 1;
@@ -645,11 +654,21 @@ async function saveRois() {
     status(stepIdx === 2 ? 'dials-status' : 'digits-status', err);
     return false;
   }
+  const outside = rois.find(roiOutsideFrame);
+  if (outside) {
+    status(stepIdx === 2 ? 'dials-status' : 'digits-status',
+      `Window ${outside.name} lies outside the frame at this zoom — move or resize it into the view, then save.`);
+    return false;
+  }
   const payload = sortedRois().map((r) => {
     const c = { name: r.name, type: r.type, place: r.place, x: r.x, y: r.y, w: r.w, h: r.h };
     if (r.type === 'analog') {
       c.min_angle = r.min_angle; c.max_angle = r.max_angle;
       c.min_value = r.min_value; c.max_value = r.max_value; c.ccw = r.ccw;
+      if (r.decimals > 0) c.decimals = r.decimals;
+      if (Array.isArray(r.scale_points) && r.scale_points.length) {
+        c.scale_points = r.scale_points.map((p) => ({ angle: p.angle, value: p.value }));
+      }
     }
     return c;
   });
@@ -814,8 +833,9 @@ function drawOverlays() {
   ctx.font = '14px sans-serif';
   rois.forEach((r, i) => {
     const color = r.type === 'analog' ? '#0a0' : '#e00';
-    ctx.strokeStyle = selected === i ? '#08f' : color;
-    ctx.fillStyle = color;
+    const outside = roiOutsideFrame(r);
+    ctx.strokeStyle = outside ? '#f00' : (selected === i ? '#08f' : color);
+    ctx.fillStyle = outside ? '#f00' : color;
     ctx.strokeRect(r.x, r.y, r.w, r.h);
     if (i === selected) {
       ctx.strokeStyle = '#08f';
@@ -824,7 +844,7 @@ function drawOverlays() {
       ctx.setLineDash([]);
       ctx.strokeStyle = color;
     }
-    ctx.fillText(factorLabel(r.place), r.x, r.y - 4);
+    ctx.fillText(factorLabel(r.place) + (outside ? ' (!)' : ''), r.x, r.y - 4);
     if (r.type === 'analog') {
       const cx = r.x + r.w / 2, cy = r.y + r.h / 2, rad = Math.min(r.w, r.h) / 2;
       ctx.beginPath();
@@ -988,7 +1008,7 @@ canvas.addEventListener('pointerup', () => {
       Object.assign(placing.replace, box);
     } else {
       rois.push({ name: nextName('analog'), type: 'analog', place: placing.place, ...box,
-                  min_angle: 0, max_angle: 0, min_value: 0, max_value: 10, ccw: false,
+                  min_angle: 0, max_angle: 0, min_value: 0, max_value: 10, ccw: false, decimals: 0, scale_points: [],
                   _calib: [null, null], _points: [] });
       selected = rois.length - 1;
     }
@@ -1023,7 +1043,15 @@ function coordField(r, key) {
   el.type = 'number';
   el.className = 'coord';
   el.value = r[key];
-  el.onchange = () => { r[key] = Number(el.value); markDirty(); };
+  el.onchange = () => {
+    r[key] = Number(el.value);
+    // Hand-editing the scale endpoints invalidates clicked intermediates.
+    if (r.type === 'analog' && ['min_angle', 'max_angle', 'min_value', 'max_value'].includes(key)) {
+      r.scale_points = [];
+      r._points = [];
+    }
+    markDirty();
+  };
   return el;
 }
 
@@ -1178,10 +1206,30 @@ function applyScalePoints(r) {
     turn += ((byValue[i + 1].angle - byValue[i].angle + 540) % 360) - 180;
   }
   r.ccw = turn < 0;
+  // Intermediate points (all but the extremes) persist as a piecewise
+  // scale; validate them in directed-offset space before applying.
+  const wrap360 = (v) => ((v % 360) + 360) % 360;
+  let sweep = wrap360(r.ccw ? lo.angle - hi.angle : hi.angle - lo.angle);
+  if (sweep === 0) sweep = 360;
+  const intermediates = byValue.slice(1, -1);
+  let prevOffset = 0;
+  for (const p of intermediates) {
+    const off = wrap360(r.ccw ? lo.angle - p.angle : p.angle - lo.angle);
+    if (!(off > prevOffset && off < sweep)) {
+      status('calib-status', 'Scale points must be in increasing angle order between the lowest and highest marks — check the highlighted points and try again.');
+      return;
+    }
+    prevOffset = off;
+  }
+  if (intermediates.length > 8) {
+    status('calib-status', 'Too many intermediate points (max 8) — remove some marks.');
+    return;
+  }
   r.min_angle = Number(lo.angle.toFixed(1));
   r.min_value = lo.value;
   r.max_angle = Number(hi.angle.toFixed(1));
   r.max_value = hi.value;
+  r.scale_points = intermediates.map((p) => ({ angle: Number(p.angle.toFixed(1)), value: p.value }));
   markDirty();
   renderLists();
   status('calib-status', `Scale set: ${r.min_angle}° -> ${r.min_value}, ` +
@@ -1239,6 +1287,10 @@ function applyCalib(r) {
   r.min_value = loValue;
   r.max_angle = Number(hi.angle.toFixed(1));
   r.max_value = hiValue;
+  // Reading-based angles live in the model's domain; clicked-mark
+  // intermediates would be inconsistent with them.
+  r.scale_points = [];
+  r._points = [];
   markDirty();
   renderLists();
   status('calib-status', `Applied ${r.min_angle}° -> ${loValue}, ${r.max_angle}° -> ${hiValue}. Save (Next).`);
@@ -1354,10 +1406,37 @@ function renderDials() {
     const dir = document.createElement('select');
     dir.innerHTML = '<option value="0">clockwise</option><option value="1">counterclockwise</option>';
     dir.value = r.ccw ? '1' : '0';
-    dir.onchange = () => { r.ccw = dir.value === '1'; markDirty(); };
+    dir.onchange = () => {
+      r.ccw = dir.value === '1';
+      r.scale_points = [];
+      r._points = [];
+      markDirty();
+    };
     ccw.append(dir);
     scale.append(ccw);
     card.append(scale);
+
+    // Optional fractional reading from this dial: makes it the least
+    // significant position (windows below it are ignored) and publishes
+    // that many decimal places beyond its own place value.
+    const decRow = document.createElement('div');
+    decRow.className = 'row';
+    const decLabel = document.createElement('label');
+    decLabel.append('decimal places');
+    const decSel = document.createElement('select');
+    decSel.innerHTML = '<option value="0">Integer (default)</option><option value="1">1 decimal</option>' +
+      '<option value="2">2 decimals</option>';
+    decSel.value = String(r.decimals || 0);
+    decSel.onchange = () => { r.decimals = Number(decSel.value); markDirty(); renderLists(); };
+    decLabel.append(decSel);
+    decRow.append(decLabel);
+    if (r.decimals > 0) {
+      const hint = document.createElement('span');
+      hint.className = 'hint';
+      hint.textContent = `Lowest reading position: windows below this dial are ignored; publishes ${Math.max(0, -r.place + r.decimals)} decimal place(s).`;
+      decRow.append(hint);
+    }
+    card.append(decRow);
 
     const details = document.createElement('details');
     const summary = document.createElement('summary');
@@ -1479,7 +1558,8 @@ function applyStatus(st) {
   const sys = [`Uptime ${Math.floor(st.uptime_s / 3600)}h ${Math.floor((st.uptime_s % 3600) / 60)}m`];
   if (st.rssi !== undefined) sys.push(`WiFi ${st.rssi} dBm`);
   if (st.cpu_temp_c !== undefined) sys.push(`${st.cpu_temp_c.toFixed(1)} °C`);
-  sys.push(`${Math.round(st.heap_internal / 1024)}K int · ${(st.heap_psram / 1048576).toFixed(1)}M PSRAM free`);
+  sys.push(`${Math.round(st.heap_internal / 1024)}K int · ${(st.heap_psram / 1048576).toFixed(1)}M PSRAM free` +
+    (typeof st.heap_psram_largest === 'number' ? ` (${(st.heap_psram_largest / 1048576).toFixed(1)}M largest)` : ''));
   $('d-sys').textContent = sys.join(' · ');
   const maint = !!st.maintenance;
   $('dash-maint-badge').hidden = !maint;
@@ -1720,6 +1800,7 @@ document.getElementById('mqtt-form').addEventListener('submit', async (e) => {
     port: parseInt(form.get('port'), 10) || 1883,
     username: form.get('username'),
     password: form.get('password'),
+    device_name: form.get('device_name'),
     unit: form.get('unit'),
     meter_type: form.get('meter_type'),
   });
@@ -1839,7 +1920,9 @@ function zoomLabel() { $('zoom-val').textContent = cameraZoom + '×'; }
 // camera so it re-windows; the view (and every window) changes.
 async function applyCamera() {
   stopStream();
-  const result = await postJson('/camera/zoom', { zoom: cameraZoom, x: zoomCx, y: zoomCy });
+  // The device drops its retained frame buffers on a zoom change and may
+  // wait for an in-flight read first, so allow longer than the usual 10s.
+  const result = await postJson('/camera/zoom', { zoom: cameraZoom, x: zoomCx, y: zoomCy }, 20000);
   if (!result.ok) {
     status('view-status', 'Zoom failed: ' + result.text);
     return;
@@ -1902,8 +1985,15 @@ $('zoom-reset').onclick = () => {
       r.place = (cfg.rois.length - 1 - i) - cfg.decimals;
     }
     if (r.type === 'analog') {
+      if (r.decimals === undefined || r.decimals === null) r.decimals = 0;
+      if (!Array.isArray(r.scale_points)) r.scale_points = [];
       r._calib = [null, null];
-      r._points = [];
+      // Rehydrate the clicked marks (endpoints + intermediates) for display.
+      const cx = r.x + r.w / 2, cy = r.y + r.h / 2, rad = Math.min(r.w, r.h) / 2;
+      const mk = (angle, value) => { const [x, y] = pointAt(cx, cy, rad, angle); return { x, y, angle, value }; };
+      r._points = [mk(r.min_angle, r.min_value),
+        ...r.scale_points.map((p) => mk(p.angle, p.value)),
+        mk(r.max_angle, r.max_value)];
     }
   });
 
@@ -1913,6 +2003,7 @@ $('zoom-reset').onclick = () => {
   mqtt.port.value = cfg.mqtt.port;
   mqtt.username.value = cfg.mqtt.username;
   mqtt.meter_type.value = cfg.mqtt.meter_type;
+  mqtt.device_name.value = cfg.mqtt.device_name || '';
   mqtt.unit.value = cfg.mqtt.unit;
   const meterUnits = { water: 'm³', gas: 'm³', energy: 'kWh', power: 'W', none: '' };
   const syncUnitHint = () => { mqtt.unit.placeholder = meterUnits[mqtt.meter_type.value] || ''; };

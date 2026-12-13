@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 void config_set_defaults(config_t *out)
@@ -139,6 +140,45 @@ const char *config_meter_default_unit(config_meter_type_t type)
     }
 }
 
+bool config_mqtt_device_name_is_valid(const char *name)
+{
+    if (name == NULL) {
+        return false;
+    }
+    size_t len = strlen(name);
+    if (len == 0) {
+        return true;
+    }
+    if (len > CONFIG_MQTT_DEVICE_NAME_MAX_LEN) {
+        return false;
+    }
+    for (size_t i = 0; i < len; i++) {
+        char c = name[i];
+        bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+        if (!ok) {
+            return false;
+        }
+    }
+    return true;
+}
+
+const char *config_mqtt_effective_name(const config_mqtt_t *mqtt)
+{
+    if (mqtt != NULL && mqtt->device_name[0] != '\0' && config_mqtt_device_name_is_valid(mqtt->device_name)) {
+        return mqtt->device_name;
+    }
+    return CONFIG_MQTT_DEFAULT_DEVICE_NAME;
+}
+
+// An invalid or overlong stored name falls back to the default instead
+// of publishing under a broken identity.
+static void sanitize_device_name(char *name)
+{
+    if (!config_mqtt_device_name_is_valid(name)) {
+        name[0] = '\0';
+    }
+}
+
 // Home Assistant only accepts the superscript forms for volume units;
 // users type "m3".
 static void normalize_unit(char *unit)
@@ -169,6 +209,21 @@ cJSON *config_rois_to_json(const config_roi_t *rois, int count)
             cJSON_AddNumberToObject(obj, "min_value", round3(roi->min_value));
             cJSON_AddNumberToObject(obj, "max_value", round3(roi->max_value));
             cJSON_AddBoolToObject(obj, "ccw", roi->ccw);
+            if (roi->decimals > 0) {
+                // Omitted when 0 so unchanged configs encode byte-identical
+                // to pre-decimals firmware (upgrade/downgrade safe).
+                cJSON_AddNumberToObject(obj, "decimals", roi->decimals);
+            }
+            if (roi->scale_point_count > 0) {
+                cJSON *points = cJSON_CreateArray();
+                for (int i = 0; i < roi->scale_point_count && i < CONFIG_ANALOG_INTERMEDIATE_POINTS_MAX; i++) {
+                    cJSON *point = cJSON_CreateObject();
+                    cJSON_AddNumberToObject(point, "angle", round3(roi->scale_points[i].angle));
+                    cJSON_AddNumberToObject(point, "value", round3(roi->scale_points[i].value));
+                    cJSON_AddItemToArray(points, point);
+                }
+                cJSON_AddItemToObject(obj, "scale_points", points);
+            }
         }
         cJSON_AddItemToArray(array, obj);
     }
@@ -203,8 +258,76 @@ int config_rois_from_json(const cJSON *array, config_roi_t *out, int max)
         roi->min_value = get_float(obj, "min_value", 0.0f);
         roi->max_value = get_float(obj, "max_value", 10.0f);
         roi->ccw = get_bool(obj, "ccw", false);
+        roi->decimals = 0;
+        if (roi->type == CONFIG_ROI_ANALOG) {
+            int d = get_int(obj, "decimals", 0);
+            roi->decimals = d < 0 ? 0 : (d > 2 ? 2 : d);
+            const cJSON *points = cJSON_GetObjectItemCaseSensitive(obj, "scale_points");
+            if (cJSON_IsArray(points)) {
+                const cJSON *point;
+                cJSON_ArrayForEach(point, points)
+                {
+                    if (roi->scale_point_count >= CONFIG_ANALOG_INTERMEDIATE_POINTS_MAX ||
+                        !cJSON_IsObject(point)) {
+                        continue;
+                    }
+                    const cJSON *angle = cJSON_GetObjectItemCaseSensitive(point, "angle");
+                    const cJSON *value = cJSON_GetObjectItemCaseSensitive(point, "value");
+                    if (!cJSON_IsNumber(angle) || !cJSON_IsNumber(value)) {
+                        continue;
+                    }
+                    roi->scale_points[roi->scale_point_count].angle = (float)angle->valuedouble;
+                    roi->scale_points[roi->scale_point_count].value = (float)value->valuedouble;
+                    roi->scale_point_count++;
+                }
+            }
+        }
     }
     return count;
+}
+
+static double directed_wrap(double v)
+{
+    double r = fmod(v, 360.0);
+    return r < 0.0 ? r + 360.0 : r;
+}
+
+// Drops intermediate scale points that cannot describe a monotonic
+// piecewise scale (offsets not strictly increasing inside the sweep, or
+// values not monotonic in travel order): the stored linear endpoints
+// then apply, exactly as configs without intermediates.
+static void validate_scale_points(config_roi_t *roi)
+{
+    if (roi->scale_point_count == 0) {
+        return;
+    }
+    if (roi->scale_point_count > CONFIG_ANALOG_INTERMEDIATE_POINTS_MAX ||
+        roi->max_value == roi->min_value) {
+        roi->scale_point_count = 0;
+        return;
+    }
+    double sweep = directed_wrap(roi->ccw ? (double)roi->min_angle - roi->max_angle
+                                         : (double)roi->max_angle - roi->min_angle);
+    if (sweep == 0.0) {
+        sweep = 360.0;
+    }
+    double dir = roi->max_value > roi->min_value ? 1.0 : -1.0;
+    double prev_offset = 0.0;
+    double prev_value = roi->min_value;
+    for (int i = 0; i < roi->scale_point_count; i++) {
+        double off = directed_wrap(roi->ccw ? (double)roi->min_angle - roi->scale_points[i].angle
+                                           : (double)roi->scale_points[i].angle - roi->min_angle);
+        if (!(off > prev_offset && off < sweep) ||
+            (roi->scale_points[i].value - prev_value) * dir <= 0.0) {
+            roi->scale_point_count = 0;
+            return;
+        }
+        prev_offset = off;
+        prev_value = roi->scale_points[i].value;
+    }
+    if ((roi->max_value - prev_value) * dir <= 0.0) {
+        roi->scale_point_count = 0;
+    }
 }
 
 bool config_rois_normalize(config_roi_t *rois, int *count, int *decimals)
@@ -213,7 +336,11 @@ bool config_rois_normalize(config_roi_t *rois, int *count, int *decimals)
     if (n < 0 || n > CONFIG_MAX_ROIS) {
         return false;
     }
-    config_roi_t work[CONFIG_MAX_ROIS];
+    // Heap, not stack: 16 ROIs with scale points outgrow small task stacks.
+    config_roi_t *work = (config_roi_t *)malloc(sizeof(config_roi_t) * CONFIG_MAX_ROIS);
+    if (work == NULL) {
+        return false;
+    }
     for (int i = 0; i < n; i++) {
         work[i] = rois[i];
         if (work[i].place == CONFIG_ROI_PLACE_UNSET) {
@@ -232,18 +359,60 @@ bool config_rois_normalize(config_roi_t *rois, int *count, int *decimals)
     }
     for (int i = 1; i < n; i++) {
         if (work[i].place != work[i - 1].place - 1) {
+            free(work);
             return false;
         }
     }
     int after = 0;
     for (int i = 0; i < n; i++) {
+        if (work[i].type == CONFIG_ROI_ANALOG) {
+            if (work[i].decimals < 0) {
+                work[i].decimals = 0;
+            } else if (work[i].decimals > 2) {
+                work[i].decimals = 2;
+            }
+            validate_scale_points(&work[i]);
+        } else {
+            work[i].decimals = 0;
+            work[i].scale_point_count = 0;
+        }
         if (work[i].place < 0) {
             after++;
         }
     }
     memcpy(rois, work, sizeof(work[0]) * (size_t)n);
+    free(work);
     *decimals = after;
     return true;
+}
+
+int config_rois_effective_count(const config_roi_t *rois, int count)
+{
+    // ROIs are stored most significant first: the first analog ROI with
+    // decimals > 0 is the cutoff; everything below it is ignored.
+    for (int i = 0; i < count; i++) {
+        if (rois[i].type == CONFIG_ROI_ANALOG && rois[i].decimals > 0) {
+            return i + 1;
+        }
+    }
+    return count;
+}
+
+int config_rois_precision(const config_roi_t *rois, int count)
+{
+    for (int i = 0; i < count; i++) {
+        if (rois[i].type == CONFIG_ROI_ANALOG && rois[i].decimals > 0) {
+            int precision = -rois[i].place + rois[i].decimals;
+            return precision < 0 ? 0 : precision;
+        }
+    }
+    int precision = 0;
+    for (int i = 0; i < count; i++) {
+        if (rois[i].place < 0) {
+            precision++;
+        }
+    }
+    return precision;
 }
 
 size_t config_encode_json(const config_t *cfg, char *buf, size_t buf_len)
@@ -286,6 +455,10 @@ size_t config_encode_json(const config_t *cfg, char *buf, size_t buf_len)
     cJSON_AddStringToObject(mqtt, "password", cfg->mqtt.password);
     cJSON_AddStringToObject(mqtt, "unit", cfg->mqtt.unit);
     cJSON_AddStringToObject(mqtt, "meter_type", config_meter_type_name(cfg->mqtt.meter_type));
+    // Omitted when empty so default configs keep the pre-device_name shape.
+    if (cfg->mqtt.device_name[0] != '\0') {
+        cJSON_AddStringToObject(mqtt, "device_name", cfg->mqtt.device_name);
+    }
 
     cJSON *tftp = cJSON_AddObjectToObject(root, "tftp");
     cJSON_AddBoolToObject(tftp, "enabled", cfg->tftp.enabled);
@@ -365,6 +538,8 @@ bool config_decode_json(const char *json, config_t *out)
         get_string(mqtt, "password", out->mqtt.password, sizeof(out->mqtt.password));
         get_string(mqtt, "unit", out->mqtt.unit, sizeof(out->mqtt.unit));
         normalize_unit(out->mqtt.unit);
+        get_string(mqtt, "device_name", out->mqtt.device_name, sizeof(out->mqtt.device_name));
+        sanitize_device_name(out->mqtt.device_name);
         const cJSON *meter_type = cJSON_GetObjectItemCaseSensitive(mqtt, "meter_type");
         if (cJSON_IsString(meter_type) && meter_type->valuestring != NULL) {
             out->mqtt.meter_type = config_meter_type_from_name(meter_type->valuestring);

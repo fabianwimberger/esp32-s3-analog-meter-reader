@@ -48,6 +48,79 @@ TEST_CASE("round-trips MQTT settings through JSON", "[config_codec]")
     TEST_ASSERT_EQUAL(CONFIG_METER_GAS, decoded.mqtt.meter_type);
 }
 
+TEST_CASE("mqtt device name defaults to watermeter and is omitted from JSON", "[config_codec]")
+{
+    config_t cfg;
+    config_set_defaults(&cfg);
+    TEST_ASSERT_EQUAL_STRING("", cfg.mqtt.device_name);
+    TEST_ASSERT_EQUAL_STRING("watermeter", config_mqtt_effective_name(&cfg.mqtt));
+    TEST_ASSERT_EQUAL_STRING("watermeter", CONFIG_MQTT_DEFAULT_DEVICE_NAME);
+
+    char buf[1024];
+    TEST_ASSERT_GREATER_THAN(0, config_encode_json(&cfg, buf, sizeof(buf)));
+    TEST_ASSERT_NULL(strstr(buf, "device_name"));
+
+    config_t decoded;
+    TEST_ASSERT_TRUE(config_decode_json(buf, &decoded));
+    TEST_ASSERT_EQUAL_STRING("", decoded.mqtt.device_name);
+    TEST_ASSERT_EQUAL_STRING("watermeter", config_mqtt_effective_name(&decoded.mqtt));
+    // A document without the key (older schema) keeps the default too.
+    TEST_ASSERT_TRUE(config_decode_json("{\"schema_version\":12,\"mqtt\":{\"enabled\":true}}", &decoded));
+    TEST_ASSERT_EQUAL_STRING("", decoded.mqtt.device_name);
+}
+
+TEST_CASE("mqtt device name round-trips when set", "[config_codec]")
+{
+    config_t cfg;
+    config_set_defaults(&cfg);
+    strcpy(cfg.mqtt.device_name, "pressuremeter");
+
+    char buf[1024];
+    TEST_ASSERT_GREATER_THAN(0, config_encode_json(&cfg, buf, sizeof(buf)));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"device_name\":\"pressuremeter\""));
+
+    config_t decoded;
+    TEST_ASSERT_TRUE(config_decode_json(buf, &decoded));
+    TEST_ASSERT_EQUAL_STRING("pressuremeter", decoded.mqtt.device_name);
+    TEST_ASSERT_EQUAL_STRING("pressuremeter", config_mqtt_effective_name(&decoded.mqtt));
+}
+
+TEST_CASE("mqtt device name validation follows the charset and length cap", "[config_codec]")
+{
+    TEST_ASSERT_TRUE(config_mqtt_device_name_is_valid(""));
+    TEST_ASSERT_TRUE(config_mqtt_device_name_is_valid("pressuremeter"));
+    TEST_ASSERT_TRUE(config_mqtt_device_name_is_valid("my-meter_01"));
+    TEST_ASSERT_TRUE(config_mqtt_device_name_is_valid("abcdefghijklmnopqrstuvwx")); // exactly 24
+    TEST_ASSERT_FALSE(config_mqtt_device_name_is_valid("abcdefghijklmnopqrstuvwxy")); // 25
+    TEST_ASSERT_FALSE(config_mqtt_device_name_is_valid("Pressuremeter"));
+    TEST_ASSERT_FALSE(config_mqtt_device_name_is_valid("my meter"));
+    TEST_ASSERT_FALSE(config_mqtt_device_name_is_valid("my/meter"));
+    TEST_ASSERT_FALSE(config_mqtt_device_name_is_valid("my.meter"));
+    TEST_ASSERT_FALSE(config_mqtt_device_name_is_valid(NULL));
+    TEST_ASSERT_EQUAL_STRING("watermeter", config_mqtt_effective_name(NULL));
+}
+
+TEST_CASE("an invalid or overlong stored device name is cleared on decode", "[config_codec]")
+{
+    config_t decoded;
+    TEST_ASSERT_TRUE(config_decode_json("{\"mqtt\":{\"device_name\":\"Pressure Meter!\"}}", &decoded));
+    TEST_ASSERT_EQUAL_STRING("", decoded.mqtt.device_name);
+    TEST_ASSERT_EQUAL_STRING("watermeter", config_mqtt_effective_name(&decoded.mqtt));
+
+    TEST_ASSERT_TRUE(config_decode_json("{\"mqtt\":{\"device_name\":\"abcdefghijklmnopqrstuvwxy\"}}",
+                                        &decoded));
+    TEST_ASSERT_EQUAL_STRING("", decoded.mqtt.device_name);
+
+    // A valid name at the cap survives.
+    TEST_ASSERT_TRUE(config_decode_json("{\"mqtt\":{\"device_name\":\"abcdefghijklmnopqrstuvwx\"}}",
+                                        &decoded));
+    TEST_ASSERT_EQUAL_STRING("abcdefghijklmnopqrstuvwx", decoded.mqtt.device_name);
+
+    // Non-string values are ignored (default kept).
+    TEST_ASSERT_TRUE(config_decode_json("{\"mqtt\":{\"device_name\":42}}", &decoded));
+    TEST_ASSERT_EQUAL_STRING("", decoded.mqtt.device_name);
+}
+
 TEST_CASE("meter types map to Home Assistant metadata", "[config_codec]")
 {
     TEST_ASSERT_EQUAL_STRING("water", config_meter_device_class(CONFIG_METER_WATER));
@@ -197,6 +270,123 @@ TEST_CASE("round-trips digit and analog ROIs, rotation and decimals", "[config_c
     TEST_ASSERT_FLOAT_WITHIN(1e-5f, 37.5f, decoded.rois[1].max_angle);
     TEST_ASSERT_FLOAT_WITHIN(1e-5f, 200.0f, decoded.rois[1].max_value);
     TEST_ASSERT_TRUE(decoded.rois[1].ccw);
+}
+
+TEST_CASE("analog dial decimals round-trip; omitted when off", "[config_codec]")
+{
+    config_t cfg;
+    config_set_defaults(&cfg);
+    cfg.roi_count = 1;
+    cfg.rois[0] = (config_roi_t){ .name = "ana1", .type = CONFIG_ROI_ANALOG, .place = 0,
+                                  .rect = { 10, 20, 80, 80 }, .min_value = 0, .max_value = 4, .decimals = 2 };
+
+    char buf[1024];
+    TEST_ASSERT_GREATER_THAN(0, config_encode_json(&cfg, buf, sizeof(buf)));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"decimals\":2"));
+
+    config_t decoded;
+    TEST_ASSERT_TRUE(config_decode_json(buf, &decoded));
+    TEST_ASSERT_EQUAL_INT(2, decoded.rois[0].decimals);
+
+    // Default off encodes without the per-ROI key (pre-decimals shape).
+    decoded.rois[0].decimals = 0;
+    char *rois_json = cJSON_PrintUnformatted(config_rois_to_json(decoded.rois, decoded.roi_count));
+    TEST_ASSERT_NOT_NULL(rois_json);
+    TEST_ASSERT_NULL(strstr(rois_json, "\"decimals\""));
+    cJSON_free(rois_json);
+}
+
+TEST_CASE("dial decimals decode defaults to off and clamps", "[config_codec]")
+{
+    config_t decoded;
+    // v12 watermeter shape: no per-ROI decimals anywhere.
+    TEST_ASSERT_TRUE(config_decode_json(
+        "{\"schema_version\":12,\"decimals\":1,\"rois\":["
+        "{\"name\":\"dig1\",\"type\":\"digit\",\"place\":0,\"x\":0,\"y\":0,\"w\":10,\"h\":10},"
+        "{\"name\":\"ana1\",\"type\":\"analog\",\"place\":-1,\"x\":0,\"y\":0,\"w\":10,\"h\":10}]}",
+        &decoded));
+    TEST_ASSERT_EQUAL_INT(0, decoded.rois[0].decimals);
+    TEST_ASSERT_EQUAL_INT(0, decoded.rois[1].decimals);
+    TEST_ASSERT_EQUAL_INT(2, config_rois_effective_count(decoded.rois, decoded.roi_count));
+    TEST_ASSERT_EQUAL_INT(1, config_rois_precision(decoded.rois, decoded.roi_count));
+
+    // Digit decimals are forced off; analog values clamp to 0..2.
+    TEST_ASSERT_TRUE(config_decode_json(
+        "{\"rois\":["
+        "{\"name\":\"dig1\",\"type\":\"digit\",\"place\":0,\"decimals\":2,\"x\":0,\"y\":0,\"w\":10,\"h\":10},"
+        "{\"name\":\"ana1\",\"type\":\"analog\",\"place\":-1,\"decimals\":9,\"x\":0,\"y\":0,\"w\":10,\"h\":10}]}",
+        &decoded));
+    TEST_ASSERT_EQUAL_INT(0, decoded.rois[0].decimals);
+    TEST_ASSERT_EQUAL_INT(2, decoded.rois[1].decimals);
+}
+
+TEST_CASE("effective count and precision follow the highest opted-in dial", "[config_codec]")
+{
+    config_roi_t single[1] = { { .type = CONFIG_ROI_ANALOG, .place = 0, .decimals = 2 } };
+    TEST_ASSERT_EQUAL_INT(1, config_rois_effective_count(single, 1));
+    TEST_ASSERT_EQUAL_INT(2, config_rois_precision(single, 1));
+
+    config_roi_t mixed[3] = { { .type = CONFIG_ROI_DIGIT, .place = 1 },
+                              { .type = CONFIG_ROI_ANALOG, .place = 0, .decimals = 2 },
+                              { .type = CONFIG_ROI_ANALOG, .place = -1, .decimals = 0 } };
+    TEST_ASSERT_EQUAL_INT(2, config_rois_effective_count(mixed, 3));
+    TEST_ASSERT_EQUAL_INT(2, config_rois_precision(mixed, 3));
+
+    config_roi_t sub[1] = { { .type = CONFIG_ROI_ANALOG, .place = -1, .decimals = 2 } };
+    TEST_ASSERT_EQUAL_INT(3, config_rois_precision(sub, 1));
+
+    config_roi_t tens[1] = { { .type = CONFIG_ROI_ANALOG, .place = 1, .decimals = 1 } };
+    TEST_ASSERT_EQUAL_INT(0, config_rois_precision(tens, 1));
+
+    config_roi_t legacy[3] = { { .type = CONFIG_ROI_DIGIT, .place = 0 },
+                               { .type = CONFIG_ROI_ANALOG, .place = -1 },
+                               { .type = CONFIG_ROI_ANALOG, .place = -2 } };
+    TEST_ASSERT_EQUAL_INT(3, config_rois_effective_count(legacy, 3));
+    TEST_ASSERT_EQUAL_INT(2, config_rois_precision(legacy, 3));
+}
+
+TEST_CASE("analog scale points round-trip; omitted when empty", "[config_codec]")
+{
+    config_t cfg;
+    config_set_defaults(&cfg);
+    cfg.roi_count = 1;
+    cfg.rois[0] = (config_roi_t){ .name = "ana1", .type = CONFIG_ROI_ANALOG, .place = 0,
+                                  .rect = { 10, 20, 80, 80 }, .min_angle = 225, .max_angle = 135,
+                                  .min_value = 0, .max_value = 4,
+                                  .scale_points = { { 292.5f, 1 }, { 0.0f, 2 }, { 67.5f, 3 } },
+                                  .scale_point_count = 3 };
+
+    char buf[1024];
+    TEST_ASSERT_GREATER_THAN(0, config_encode_json(&cfg, buf, sizeof(buf)));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"scale_points\""));
+
+    config_t decoded;
+    TEST_ASSERT_TRUE(config_decode_json(buf, &decoded));
+    TEST_ASSERT_EQUAL_INT(3, decoded.rois[0].scale_point_count);
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 292.5f, decoded.rois[0].scale_points[0].angle);
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 2.0f, decoded.rois[0].scale_points[1].value);
+
+    decoded.rois[0].scale_point_count = 0;
+    char *rois_json = cJSON_PrintUnformatted(config_rois_to_json(decoded.rois, decoded.roi_count));
+    TEST_ASSERT_NOT_NULL(rois_json);
+    TEST_ASSERT_NULL(strstr(rois_json, "\"scale_points\""));
+    cJSON_free(rois_json);
+}
+
+TEST_CASE("invalid scale points are dropped by normalize", "[config_codec]")
+{
+    config_roi_t rois[1] = { { .type = CONFIG_ROI_ANALOG, .place = 0, .min_angle = 225, .max_angle = 135,
+                               .min_value = 0, .max_value = 200,
+                               .scale_points = { { 10.0f, 50 }, { 5.0f, 100 } }, .scale_point_count = 2 } };
+    int count = 1, decimals = 0;
+    TEST_ASSERT_TRUE(config_rois_normalize(rois, &count, &decimals));
+    TEST_ASSERT_EQUAL_INT(0, rois[0].scale_point_count);
+
+    rois[0].scale_points[0] = (config_scale_point_t){ 292.5f, 50 };
+    rois[0].scale_points[1] = (config_scale_point_t){ 0.0f, 100 };
+    rois[0].scale_point_count = 2;
+    TEST_ASSERT_TRUE(config_rois_normalize(rois, &count, &decimals));
+    TEST_ASSERT_EQUAL_INT(2, rois[0].scale_point_count);
 }
 
 TEST_CASE("a v10 config migrates places from its order and decimals", "[config_codec]")

@@ -113,6 +113,12 @@ void flow_controller_reset_previous(void);
 // from nothing. Persisted like an accepted reading.
 void flow_controller_set_previous(double value);
 
+// Frees the retained decoded-frame and last-frame buffers. Call after a
+// sensor-zoom change: the retained frame is sized for the old framesize
+// tier, and growing it in place can fail on a fragmented heap (only a
+// reboot recovered). Blocks until any in-flight read finishes.
+void flow_controller_reset_buffers(void);
+
 // Brackets a write to a model slot. begin waits for an in-flight read;
 // if that slot's model is mmapped, ROIs using it fail until reboot,
 // since its weights are being erased.

@@ -26,6 +26,9 @@ static EventGroupHandle_t s_events;
 static volatile bool s_sta_reconnect;
 static char s_ip[16];
 static esp_netif_t *s_sta_netif;
+// DHCP hostname applied when the STA interface is created; the default
+// is the name of the device this firmware replaces.
+static char s_hostname[32] = "watermeter";
 
 static void event_handler(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
@@ -67,10 +70,11 @@ static void init_once(void)
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     s_sta_netif = esp_netif_create_default_wifi_sta();
     esp_netif_create_default_wifi_ap();
-    // The device it replaces answered to this name, so DHCP, DNS and the
-    // Hostname entity keep pointing at the same thing. IDF's default is
-    // "espressif", which is no use to anyone on this network.
-    esp_netif_set_hostname(s_sta_netif, "watermeter");
+    // The device it replaces answered to "watermeter", so DHCP, DNS and
+    // the Hostname entity keep pointing at the same thing by default; a
+    // configured device name (net_wifi_set_hostname) overrides it.
+    // IDF's default is "espressif", which is no use on this network.
+    esp_netif_set_hostname(s_sta_netif, s_hostname);
 
     wifi_init_config_t init_config = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&init_config));
@@ -226,6 +230,17 @@ int net_wifi_rssi(void)
         return 0;
     }
     return ap.rssi;
+}
+
+void net_wifi_set_hostname(const char *hostname)
+{
+    if (hostname == NULL || hostname[0] == '\0') {
+        return;
+    }
+    strlcpy(s_hostname, hostname, sizeof(s_hostname));
+    if (s_sta_netif != NULL) {
+        esp_netif_set_hostname(s_sta_netif, s_hostname);
+    }
 }
 
 bool net_wifi_hostname(char *out, size_t out_len)

@@ -92,11 +92,22 @@ and the reading windows (ROIs) together.
   sweeps wider than half a turn) — no model needed. Alternatively
   **Add dial**'s reading-based calibration reads the needle angle (via
   `GET /roi/angle`) while you type what the gauge shows, at two
-  different needle positions.
+  different needle positions. Clicking more than two scale points
+  stores them as intermediate `scale_points` and the firmware
+  interpolates piecewise between all of them (two-point linear when
+  none are stored), which corrects mark-spacing distortion across the
+  dial face.
 - `decimals` — how many of the last positions are after the decimal
   point. A dial above another dial takes the digit consistent with the
   one below it; the lowest position keeps its fraction. A single analog
   window reads its mapped value directly.
+- Analog `decimals` (per-dial, optional, 0–2, default off) — fractional
+  decimal places this dial itself contributes beyond its place value.
+  The highest-place dial with `decimals` > 0 becomes the least
+  significant reading position: windows below it are ignored, and the
+  published precision becomes that dial's places plus its own decimals
+  (a single gauge at 1× with `decimals: 2` publishes two places). Off by
+  default, so existing digit+sub-dial meters are unchanged.
 
 **`GET /config`** — the current rotation, decimals, ROIs,
 post-processing settings and the non-secret MQTT/TFTP fields,

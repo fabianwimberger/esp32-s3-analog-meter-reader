@@ -49,7 +49,7 @@ bool web_ui_in_maintenance(void)
 #define MAX_JSON_BODY 4096
 // 8KB, not the 4KB default: GET /classify runs the whole read pipeline
 // (JPEG decode, warps, resizes, inference, float logging) on this task.
-#define HTTPD_STACK_SIZE 8192
+#define HTTPD_STACK_SIZE 16384
 // Setup requests keep the camera awake this long afterwards, so
 // consecutive clicks don't each pay the ~4s wake-up.
 #define CAMERA_LINGER_MS 30000
@@ -494,6 +494,7 @@ static esp_err_t config_get_handler(httpd_req_t *req)
     cJSON_AddStringToObject(mqtt, "username", cfg.mqtt.username);
     cJSON_AddStringToObject(mqtt, "unit", cfg.mqtt.unit);
     cJSON_AddStringToObject(mqtt, "meter_type", config_meter_type_name(cfg.mqtt.meter_type));
+    cJSON_AddStringToObject(mqtt, "device_name", cfg.mqtt.device_name);
     cJSON *tftp = cJSON_AddObjectToObject(root, "tftp");
     cJSON_AddBoolToObject(tftp, "enabled", cfg.tftp.enabled);
     cJSON_AddStringToObject(tftp, "host", cfg.tftp.host);
@@ -521,6 +522,11 @@ static esp_err_t classify_handler(httpd_req_t *req)
     if (err == ESP_ERR_INVALID_STATE) {
         httpd_resp_set_status(req, "409 Conflict");
         httpd_resp_sendstr(req, "no reading windows saved, or a window's model is missing");
+        return ESP_FAIL;
+    }
+    if (err == ESP_ERR_NO_MEM) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                            "out of PSRAM -- reduce the window size or sensor zoom, or reboot the device");
         return ESP_FAIL;
     }
     if (err != ESP_OK || !flow.ok) {
@@ -597,6 +603,50 @@ static esp_err_t rois_set_handler(httpd_req_t *req)
         cJSON_Delete(json);
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "rotation, decimals (0-8) and up to 16 rois are required");
         return ESP_FAIL;
+    }
+
+    // Per-dial fractional decimals: analog only, 0-2. Validate the raw
+    // JSON here; the stored-config decode path clamps instead.
+    const cJSON *roi_item;
+    cJSON_ArrayForEach(roi_item, rois) {
+        const cJSON *d = cJSON_IsObject(roi_item) ? cJSON_GetObjectItemCaseSensitive(roi_item, "decimals") : NULL;
+        if (d != NULL) {
+            const cJSON *type = cJSON_GetObjectItemCaseSensitive(roi_item, "type");
+            bool analog = cJSON_IsString(type) && type->valuestring != NULL && strcmp(type->valuestring, "analog") == 0;
+            if (!analog || !cJSON_IsNumber(d) || d->valueint < 0 || d->valueint > 2 ||
+                (double)d->valueint != d->valuedouble) {
+                cJSON_Delete(json);
+                httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                    "decimals is analog-only and must be 0, 1 or 2");
+                return ESP_FAIL;
+            }
+        }
+        const cJSON *points =
+            cJSON_IsObject(roi_item) ? cJSON_GetObjectItemCaseSensitive(roi_item, "scale_points") : NULL;
+        if (points != NULL) {
+            const cJSON *type = cJSON_GetObjectItemCaseSensitive(roi_item, "type");
+            bool analog = cJSON_IsString(type) && type->valuestring != NULL && strcmp(type->valuestring, "analog") == 0;
+            bool valid = analog && cJSON_IsArray(points) &&
+                         cJSON_GetArraySize(points) <= CONFIG_ANALOG_INTERMEDIATE_POINTS_MAX;
+            const cJSON *point;
+            if (valid) {
+                cJSON_ArrayForEach(point, points)
+                {
+                    valid = cJSON_IsObject(point) &&
+                            cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(point, "angle")) &&
+                            cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(point, "value"));
+                    if (!valid) {
+                        break;
+                    }
+                }
+            }
+            if (!valid) {
+                cJSON_Delete(json);
+                httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                    "scale_points must be an array of {angle,value} on analog windows (max 8)");
+                return ESP_FAIL;
+            }
+        }
     }
 
     config_roi_t parsed[CONFIG_MAX_ROIS];
@@ -727,6 +777,11 @@ static esp_err_t roi_preview_handler(httpd_req_t *req)
         httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "no saved window with that index");
         return ESP_FAIL;
     }
+    if (err == ESP_ERR_NO_MEM) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                            "preview failed: out of PSRAM (crop too large at this zoom)");
+        return ESP_FAIL;
+    }
     if (err != ESP_OK) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "preview failed");
         return ESP_FAIL;
@@ -790,6 +845,11 @@ static esp_err_t roi_angle_handler(httpd_req_t *req)
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "not a dial window");
         return ESP_FAIL;
     }
+    if (err == ESP_ERR_NO_MEM) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                            "capture or inference failed: out of PSRAM (crop too large at this zoom)");
+        return ESP_FAIL;
+    }
     if (err != ESP_OK) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
                             "capture or inference failed (see log; the window's model must be loaded)");
@@ -821,10 +881,21 @@ static esp_err_t mqtt_set_handler(httpd_req_t *req)
     const cJSON *password = cJSON_GetObjectItemCaseSensitive(json, "password");
     const cJSON *unit = cJSON_GetObjectItemCaseSensitive(json, "unit");
     const cJSON *meter_type = cJSON_GetObjectItemCaseSensitive(json, "meter_type");
+    const cJSON *device_name = cJSON_GetObjectItemCaseSensitive(json, "device_name");
 
     if (!cJSON_IsBool(enabled)) {
         cJSON_Delete(json);
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "enabled (bool) is required");
+        return ESP_FAIL;
+    }
+    // Optional: absent keeps the stored name, empty resets to the
+    // default, anything else must be a valid device name.
+    if (device_name != NULL &&
+        (!cJSON_IsString(device_name) || device_name->valuestring == NULL ||
+         !config_mqtt_device_name_is_valid(device_name->valuestring))) {
+        cJSON_Delete(json);
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                            "device_name must be empty or 1-24 characters of [a-z0-9_-]");
         return ESP_FAIL;
     }
     bool enable_mqtt = cJSON_IsTrue(enabled);
@@ -863,6 +934,11 @@ static esp_err_t mqtt_set_handler(httpd_req_t *req)
     }
     if (cJSON_IsString(meter_type) && meter_type->valuestring != NULL) {
         cfg.mqtt.meter_type = config_meter_type_from_name(meter_type->valuestring);
+    }
+    if (device_name != NULL) {
+        // Validated above; an empty value resets to the default name.
+        strncpy(cfg.mqtt.device_name, device_name->valuestring, sizeof(cfg.mqtt.device_name) - 1);
+        cfg.mqtt.device_name[sizeof(cfg.mqtt.device_name) - 1] = '\0';
     }
     cJSON_Delete(json);
 
@@ -1038,6 +1114,8 @@ static esp_err_t status_handler(httpd_req_t *req)
     cJSON_AddNumberToObject(root, "uptime_s", (double)(esp_timer_get_time() / 1000000));
     cJSON_AddNumberToObject(root, "heap_internal", (double)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     cJSON_AddNumberToObject(root, "heap_psram", (double)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    cJSON_AddNumberToObject(root, "heap_psram_largest",
+                            (double)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
     wifi_ap_record_t ap;
     if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
         cJSON_AddNumberToObject(root, "rssi", ap.rssi);
@@ -1084,7 +1162,11 @@ static esp_err_t camera_zoom_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
     // The sensor window is applied at power-up: drop the camera so the
-    // next wake-up uses the new zoom.
+    // next wake-up uses the new zoom. Also drop the retained decoded
+    // frame (sized for the old framesize tier): growing it in place can
+    // fail permanently on a fragmented heap. Blocks until any in-flight
+    // read finishes.
+    flow_controller_reset_buffers();
     camera_sensor_restart();
     httpd_resp_sendstr(req, "ok");
     return ESP_OK;

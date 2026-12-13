@@ -11,7 +11,7 @@
 // (missing fields keep defaults, unknown ones are ignored), so a document
 // from an older schema still loads; a field this version cannot represent
 // simply comes back with its default.
-#define CONFIG_SCHEMA_VERSION 12
+#define CONFIG_SCHEMA_VERSION 13
 
 // Sentinel for a ROI whose place wasn't in the JSON; normalize derives it
 // from the old order + decimals scheme.
@@ -19,6 +19,11 @@
 
 #define CONFIG_MAX_ROIS 16
 #define CONFIG_ROI_NAME_LEN 12
+
+// Home Assistant device/topic identity (see config_mqtt_t.device_name):
+// empty keeps the default name of the device this firmware replaces.
+#define CONFIG_MQTT_DEVICE_NAME_MAX_LEN 24
+#define CONFIG_MQTT_DEFAULT_DEVICE_NAME "watermeter"
 
 // Geometry reuses image_pipeline's img_point_t/img_rect_t directly.
 
@@ -36,6 +41,15 @@ typedef enum {
     CONFIG_ROI_DIGIT = 0,
     CONFIG_ROI_ANALOG,
 } config_roi_type_t;
+
+// Intermediate scale points for an analog ROI (endpoints stay in
+// min/max_*). Count 0 = legacy two-point linear scale.
+#define CONFIG_ANALOG_INTERMEDIATE_POINTS_MAX 8
+
+typedef struct {
+    float angle;
+    float value;
+} config_scale_point_t;
 
 typedef struct {
     // Used in upload file names ("dig1", "ana2").
@@ -55,6 +69,16 @@ typedef struct {
     float min_value;
     float max_value;
     bool ccw;
+    // Analog only, 0 = off (default): fractional decimal places this dial
+    // itself contributes beyond its place. The highest-place analog ROI
+    // with decimals > 0 becomes the least significant reading position:
+    // ROIs below it are ignored, and the published precision gains this
+    // many places (see config_rois_precision).
+    int decimals;
+    // Analog only: intermediate (angle, value) scale points between the
+    // endpoints, in increasing directed-offset order.
+    config_scale_point_t scale_points[CONFIG_ANALOG_INTERMEDIATE_POINTS_MAX];
+    uint8_t scale_point_count;
 } config_roi_t;
 
 // What the meter measures: drives the Home Assistant device_class,
@@ -77,6 +101,11 @@ typedef struct {
     // Omitted from the HA discovery payload when empty.
     char unit[16];
     config_meter_type_t meter_type;
+    // HA device identity and topic prefix ("<name>/..."): empty keeps
+    // the default "watermeter" device. A second meter on the same
+    // broker sets its own name (e.g. "pressuremeter") so HA creates a
+    // separate device instead of merging the two.
+    char device_name[32];
 } config_mqtt_t;
 
 // HA discovery metadata for a meter type. device_class/default_unit are
@@ -89,6 +118,15 @@ const char *config_meter_default_unit(config_meter_type_t type);
 const char *config_meter_type_name(config_meter_type_t type);
 // Unknown names fall back to CONFIG_METER_WATER.
 config_meter_type_t config_meter_type_from_name(const char *name);
+
+// Effective HA device/topic identity: device_name when set and valid,
+// else the default "watermeter". The stored name is validated on
+// decode; this also guards a hand-built config struct.
+const char *config_mqtt_effective_name(const config_mqtt_t *mqtt);
+// True when name is empty (use the default) or 1-24 characters of
+// [a-z0-9_-]: the cap keeps every "<name>/<path>" topic bounded, and
+// the charset keeps names valid as HA identifiers and topic segments.
+bool config_mqtt_device_name_is_valid(const char *name);
 
 typedef struct {
     // TFTP image upload: after each successful read, the full camera frame
@@ -158,3 +196,12 @@ int config_rois_from_json(const cJSON *array, config_roi_t *out, int max);
 // after the point. False (and the ROIs untouched) when the places are not
 // a unique run of consecutive powers of ten.
 bool config_rois_normalize(config_roi_t *rois, int *count, int *decimals);
+
+// Effective (participating) ROI count for a read: rois are stored most
+// significant first, so this is the index just past the highest-place
+// analog ROI with decimals > 0, or the full count when none opts in.
+// ROIs at or below the cutoff are ignored entirely.
+int config_rois_effective_count(const config_roi_t *rois, int count);
+// Published decimal places: max(0, -place + decimals) of the cutoff dial
+// when one opts in, else the number of places below 1x (legacy behavior).
+int config_rois_precision(const config_roi_t *rois, int count);

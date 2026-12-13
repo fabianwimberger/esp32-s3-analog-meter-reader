@@ -19,15 +19,14 @@
 
 static const char *TAG = "net_mqtt";
 
-// The delta since the last accepted reading has no entity of its own (the
-// old device's 17 don't include it); it is published for anything else
-// that reads the topic.
-#define CHANGE_ABS_TOPIC "watermeter/main/changeabsolut"
-
 // One entry per entity of the old device. Reading entities come first, so
 // a reconnect before the first read can skip them and keep the broker's
-// retained values. `unit` is NULL where the configured meter unit applies
-// (value and the two rates), patched in net_mqtt_init.
+// retained values. `path` is the topic under "<device_name>/" (built in
+// net_mqtt_init from the effective name); the delta since the last
+// accepted reading has no entity of its own (the old device's 17 don't
+// include it) and lives at "<device_name>/main/changeabsolut". `unit`
+// is NULL where the configured meter unit applies (value and the two
+// rates), patched in net_mqtt_init.
 typedef enum {
     E_VALUE = 0,
     E_RAW,
@@ -52,36 +51,43 @@ typedef enum {
 typedef struct {
     const char *metric;
     const char *name;
-    const char *state_topic;
+    const char *path;
     const char *device_class;
     const char *state_class;
     const char *unit;
 } entity_desc_t;
 
 static const entity_desc_t s_entities[E_COUNT] = {
-    [E_VALUE] = { "value", "Value", "watermeter/main/value", NULL, NULL, NULL },
-    [E_RAW] = { "raw", "Raw", "watermeter/main/raw", NULL, NULL, NULL },
-    [E_ERROR] = { "error", "Error", "watermeter/main/error", NULL, NULL, NULL },
-    [E_TIMESTAMP] = { "timestamp", "Timestamp", "watermeter/main/timestamp", "timestamp", NULL, NULL },
-    [E_JSON] = { "json", "JSON", "watermeter/main/json", NULL, NULL, NULL },
-    [E_RATE_PER_TIME] = { "rate_per_time_unit", "Rate per time unit", "watermeter/main/rate_per_time_unit", NULL,
-                          NULL, NULL },
+    [E_VALUE] = { "value", "Value", "main/value", NULL, NULL, NULL },
+    [E_RAW] = { "raw", "Raw", "main/raw", NULL, NULL, NULL },
+    [E_ERROR] = { "error", "Error", "main/error", NULL, NULL, NULL },
+    [E_TIMESTAMP] = { "timestamp", "Timestamp", "main/timestamp", "timestamp", NULL, NULL },
+    [E_JSON] = { "json", "JSON", "main/json", NULL, NULL, NULL },
+    [E_RATE_PER_TIME] = { "rate_per_time_unit", "Rate per time unit", "main/rate_per_time_unit", NULL, NULL,
+                          NULL },
     [E_RATE_PER_ROUND] = { "rate_per_digitization_round", "Rate per digitization round",
-                           "watermeter/main/rate_per_digitization_round", NULL, NULL, NULL },
-    [E_UPTIME] = { "uptime", "Uptime", "watermeter/uptime", "duration", "total_increasing", "s" },
-    [E_FREE_MEM] = { "freeMem", "Free memory", "watermeter/freeMem", NULL, "measurement", "B" },
-    [E_RSSI] = { "wifiRSSI", "WiFi RSSI", "watermeter/wifiRSSI", "signal_strength", "measurement", "dBm" },
-    [E_CPU_TEMP] = { "CPUtemp", "CPU temperature", "watermeter/CPUtemp", "temperature", "measurement", "°C" },
-    [E_INTERVAL] = { "interval", "Interval", "watermeter/interval", NULL, "measurement", "min" },
-    [E_IP] = { "IP", "IP", "watermeter/IP", NULL, NULL, NULL },
-    [E_MAC] = { "MAC", "MAC", "watermeter/MAC", NULL, NULL, NULL },
-    [E_HOSTNAME] = { "hostname", "Hostname", "watermeter/hostname", NULL, NULL, NULL },
-    [E_FW_VERSION] = { "fwVersion", "Firmware version", "watermeter/fwVersion", NULL, NULL, NULL },
-    [E_STATUS] = { "status", "Status", "watermeter/status", NULL, NULL, NULL },
+                           "main/rate_per_digitization_round", NULL, NULL, NULL },
+    [E_UPTIME] = { "uptime", "Uptime", "uptime", "duration", "total_increasing", "s" },
+    [E_FREE_MEM] = { "freeMem", "Free memory", "freeMem", NULL, "measurement", "B" },
+    [E_RSSI] = { "wifiRSSI", "WiFi RSSI", "wifiRSSI", "signal_strength", "measurement", "dBm" },
+    [E_CPU_TEMP] = { "CPUtemp", "CPU temperature", "CPUtemp", "temperature", "measurement", "°C" },
+    [E_INTERVAL] = { "interval", "Interval", "interval", NULL, "measurement", "min" },
+    [E_IP] = { "IP", "IP", "IP", NULL, NULL, NULL },
+    [E_MAC] = { "MAC", "MAC", "MAC", NULL, NULL, NULL },
+    [E_HOSTNAME] = { "hostname", "Hostname", "hostname", NULL, NULL, NULL },
+    [E_FW_VERSION] = { "fwVersion", "Firmware version", "fwVersion", NULL, NULL, NULL },
+    [E_STATUS] = { "status", "Status", "status", NULL, NULL, NULL },
 };
 
 static esp_mqtt_client_handle_t s_client;
 static char s_device_id[32];
+// Effective HA identity (config_mqtt_effective_name) and the topics
+// derived from it in net_mqtt_init: one state topic per entity, the
+// changeabsolut topic and the status (last-will) topic.
+static char s_device_name[32];
+static char s_state_topics[E_COUNT][64];
+static char s_change_abs_topic[64];
+static char s_lwt_topic[64];
 static char s_value_class[16];
 static char s_value_state_class[24];
 static char s_unit[16];
@@ -238,14 +244,14 @@ static void publish_state(bool on_connect)
         }
         size_t len = build_entity_state((entity_t)i, payload, sizeof(payload));
         if (len > 0) {
-            publish_topic(s_entities[i].state_topic, payload, (int)len);
+            publish_topic(s_state_topics[i], payload, (int)len);
         }
     }
 
     if (!on_connect || s_reading.have_value) {
         size_t len = mqtt_payload_format_rate(s_reading.change_abs, payload, sizeof(payload));
         if (len > 0) {
-            publish_topic(CHANGE_ABS_TOPIC, payload, (int)len);
+            publish_topic(s_change_abs_topic, payload, (int)len);
         }
     }
 }
@@ -258,12 +264,14 @@ static void publish_discovery(void)
         mqtt_entity_t entity = {
             .metric = s_entities[i].metric,
             .name = s_entities[i].name,
-            .state_topic = s_entities[i].state_topic,
+            .state_topic = s_state_topics[i],
             .device_class = s_entities[i].device_class,
             .state_class = s_entities[i].state_class,
             .unit = s_entities[i].unit,
-            .origin_name = MQTT_DEVICE_IDENTIFIER,
+            .origin_name = s_device_name,
             .origin_sw = s_version,
+            .device_identifier = s_device_name,
+            .device_name = s_device_name,
         };
         if (i == E_VALUE) {
             entity.device_class = s_value_class;
@@ -282,7 +290,7 @@ static void publish_discovery(void)
             ESP_LOGE(TAG, "discovery for %s didn't fit its buffer", s_entities[i].metric);
             continue;
         }
-        snprintf(topic, sizeof(topic), "homeassistant/sensor/" MQTT_DEVICE_IDENTIFIER "/%s/config",
+        snprintf(topic, sizeof(topic), "homeassistant/sensor/%s/%s/config", s_device_name,
                  s_entities[i].metric);
         publish_topic(topic, payload, (int)len);
     }
@@ -329,6 +337,15 @@ static void event_handler(void *handler_args, esp_event_base_t base, int32_t eve
 
 esp_err_t net_mqtt_init(const config_mqtt_t *cfg, const char *device_id, uint32_t read_interval_ms)
 {
+    // Every topic derives from the effective name, so the default name
+    // reproduces the old device's scheme byte for byte.
+    snprintf(s_device_name, sizeof(s_device_name), "%s", config_mqtt_effective_name(cfg));
+    for (int i = 0; i < E_COUNT; i++) {
+        snprintf(s_state_topics[i], sizeof(s_state_topics[i]), "%s/%s", s_device_name, s_entities[i].path);
+    }
+    snprintf(s_change_abs_topic, sizeof(s_change_abs_topic), "%s/main/changeabsolut", s_device_name);
+    snprintf(s_lwt_topic, sizeof(s_lwt_topic), "%s/status", s_device_name);
+
     strncpy(s_device_id, device_id, sizeof(s_device_id) - 1);
     s_device_id[sizeof(s_device_id) - 1] = '\0';
     s_read_interval_min = (read_interval_ms + 30000) / 60000;
@@ -358,7 +375,7 @@ esp_err_t net_mqtt_init(const config_mqtt_t *cfg, const char *device_id, uint32_
         // The status entity is the connection state, so the last will
         // doubles as its "offline" value.
         .session.last_will = {
-            .topic = "watermeter/status",
+            .topic = s_lwt_topic,
             .msg = "disconnected",
             .qos = 1,
             .retain = 1,
