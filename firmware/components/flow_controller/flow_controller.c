@@ -44,6 +44,7 @@ static flow_status_t s_status;
 // without waking the camera; guarded by s_status_lock.
 static uint8_t *s_last_frame;
 static size_t s_last_frame_len;
+static size_t s_last_frame_cap;
 
 static const char TFLITE_FILE_ID[4] = { 'T', 'F', 'L', '3' };
 
@@ -253,11 +254,42 @@ static uint8_t *frame_buffer(size_t bytes)
     }
     heap_caps_free(s_frame);
     s_frame = heap_caps_aligned_alloc(16, bytes, MALLOC_CAP_SPIRAM);
+    if (s_frame == NULL && s_status_lock != NULL) {
+        // Growing failed: the cached Overview JPEG may be bisecting the
+        // heap. Drop it and retry once before giving up.
+        xSemaphoreTake(s_status_lock, portMAX_DELAY);
+        heap_caps_free(s_last_frame);
+        s_last_frame = NULL;
+        s_last_frame_len = 0;
+        s_last_frame_cap = 0;
+        xSemaphoreGive(s_status_lock);
+        s_frame = heap_caps_aligned_alloc(16, bytes, MALLOC_CAP_SPIRAM);
+        if (s_frame != NULL) {
+            ESP_LOGW(TAG, "frame buffer grow succeeded after dropping the cached frame");
+        }
+    }
     s_frame_bytes = s_frame != NULL ? bytes : 0;
     if (s_frame == NULL) {
         ESP_LOGE(TAG, "no PSRAM for the %u-byte RGB frame", (unsigned)bytes);
     }
     return s_frame;
+}
+
+void flow_controller_reset_buffers(void)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    heap_caps_free(s_frame);
+    s_frame = NULL;
+    s_frame_bytes = 0;
+    if (s_status_lock != NULL) {
+        xSemaphoreTake(s_status_lock, portMAX_DELAY);
+        heap_caps_free(s_last_frame);
+        s_last_frame = NULL;
+        s_last_frame_len = 0;
+        s_last_frame_cap = 0;
+        xSemaphoreGive(s_status_lock);
+    }
+    xSemaphoreGive(s_lock);
 }
 
 // esp_new_jpeg's SIMD decoder: a UXGA frame in a fraction of TJpgDec's
@@ -307,15 +339,29 @@ static void cache_last_frame(const uint8_t *jpeg, size_t len)
     if (jpeg == NULL || len == 0 || s_status_lock == NULL) {
         return;
     }
-    uint8_t *copy = heap_caps_malloc(len, MALLOC_CAP_SPIRAM);
-    if (copy == NULL) {
+    // Grow-only retained buffer (single writer: reads run under s_lock).
+    // Reusing it when it fits avoids an alloc/free cycle per read, which
+    // fragments PSRAM next to the retained decoded frame.
+    xSemaphoreTake(s_status_lock, portMAX_DELAY);
+    bool fits = s_last_frame != NULL && s_last_frame_cap >= len;
+    xSemaphoreGive(s_status_lock);
+    if (fits) {
+        xSemaphoreTake(s_status_lock, portMAX_DELAY);
+        memcpy(s_last_frame, jpeg, len);
+        s_last_frame_len = len;
+        xSemaphoreGive(s_status_lock);
         return;
     }
-    memcpy(copy, jpeg, len);
+    uint8_t *grown = heap_caps_malloc(len, MALLOC_CAP_SPIRAM);
+    if (grown == NULL) {
+        return;
+    }
+    memcpy(grown, jpeg, len);
     xSemaphoreTake(s_status_lock, portMAX_DELAY);
     uint8_t *old = s_last_frame;
-    s_last_frame = copy;
+    s_last_frame = grown;
     s_last_frame_len = len;
+    s_last_frame_cap = len;
     xSemaphoreGive(s_status_lock);
     heap_caps_free(old);
 }
@@ -415,43 +461,73 @@ static esp_err_t read_roi(const config_roi_t *roi, const uint8_t *rgb, int frame
         return ESP_ERR_INVALID_STATE;
     }
 
-    int w = roi->rect.width;
-    int h = roi->rect.height;
-    uint8_t *crop = heap_caps_malloc((size_t)w * h * 3, MALLOC_CAP_SPIRAM);
-    if (crop == NULL) {
-        ESP_LOGE(TAG, "no PSRAM for the %dx%d %s crop (%u free)", w, h, roi->name,
-                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-        return ESP_ERR_NO_MEM;
-    }
-    if (image_warp_bilinear(rgb, frame_width, frame_height, 3, map, roi->rect.x, roi->rect.y, w, h, 255, crop) > 0) {
-        ESP_LOGE(TAG, "ROI %s leaves the frame", roi->name);
-        heap_caps_free(crop);
-        return ESP_ERR_INVALID_SIZE;
-    }
-
     int mw, mh, mc;
     classifier_input_shape(model->classifier, &mw, &mh, &mc);
     uint8_t *input = malloc((size_t)mw * mh * 3);
-    esp_err_t err = input != NULL && image_resize(crop, w, h, input, mw, mh, 3) ? ESP_OK : ESP_ERR_NO_MEM;
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "no memory to resize the %s crop to %dx%d", roi->name, mw, mh);
+    if (input == NULL) {
+        ESP_LOGE(TAG, "no memory for the %dx%d %s model input", mw, mh, roi->name);
+        return ESP_ERR_NO_MEM;
     }
-    if (err == ESP_OK && mc == 1) {
+
+    esp_err_t err = ESP_OK;
+    if (jpeg != NULL) {
+        // TFTP keeps the native-size crop: materialize it. This is the
+        // only remaining large allocation on the read path, and only
+        // when images were requested.
+        int w = roi->rect.width;
+        int h = roi->rect.height;
+        uint8_t *crop = heap_caps_malloc((size_t)w * h * 3, MALLOC_CAP_SPIRAM);
+        if (crop == NULL) {
+            ESP_LOGE(TAG, "no PSRAM for the %dx%d %s crop (%u free)", w, h, roi->name,
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+            free(input);
+            return ESP_ERR_NO_MEM;
+        }
+        if (image_warp_bilinear(rgb, frame_width, frame_height, 3, map, roi->rect.x, roi->rect.y, w, h, 255,
+                                crop) > 0) {
+            ESP_LOGE(TAG, "ROI %s leaves the frame", roi->name);
+            heap_caps_free(crop);
+            free(input);
+            return ESP_ERR_INVALID_SIZE;
+        }
+        if (!encode_jpeg(crop, w, h, jpeg, jpeg_len)) {
+            ESP_LOGW(TAG, "ROI %s JPEG encode failed -- read valid, no crop image", roi->name);
+        }
+        err = image_resize(crop, w, h, input, mw, mh, 3) ? ESP_OK : ESP_ERR_NO_MEM;
+        heap_caps_free(crop);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "no memory to resize the %s crop to %dx%d", roi->name, mw, mh);
+            free(input);
+            return err;
+        }
+    } else {
+        // Streaming warp+resize: no native crop next to the retained frame.
+        bool outside = false;
+        if (!image_warp_resize(rgb, frame_width, frame_height, 3, map, roi->rect.x, roi->rect.y, roi->rect.width,
+                               roi->rect.height, 255, input, mw, mh, &outside)) {
+            ESP_LOGE(TAG, "no memory to warp-resize the %s crop", roi->name);
+            free(input);
+            return ESP_ERR_NO_MEM;
+        }
+        if (outside) {
+            ESP_LOGE(TAG, "ROI %s leaves the frame", roi->name);
+            free(input);
+            return ESP_ERR_INVALID_SIZE;
+        }
+    }
+    if (mc == 1) {
         // RGB -> gray in place: each gray byte lands at or before the
         // RGB triple it came from.
         image_rgb888_to_gray8(input, mw, mh, input);
     }
 
     classifier_result_t result;
-    if (err == ESP_OK) {
-        err = classifier_run(model->classifier, input, &result);
-        if (err != ESP_OK) {
-            ESP_LOGE(TAG, "inference failed for %s (%s)", roi->name, esp_err_to_name(err));
-        }
+    err = classifier_run(model->classifier, input, &result);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "inference failed for %s (%s)", roi->name, esp_err_to_name(err));
     }
     free(input);
     if (err != ESP_OK) {
-        heap_caps_free(crop);
         return err;
     }
 
@@ -473,10 +549,6 @@ static esp_err_t read_roi(const config_roi_t *roi, const uint8_t *rgb, int frame
         res->value = result.value;
     }
 
-    if (jpeg != NULL && !encode_jpeg(crop, w, h, jpeg, jpeg_len)) {
-        ESP_LOGW(TAG, "ROI %s JPEG encode failed -- read valid, no crop image", roi->name);
-    }
-    heap_caps_free(crop);
     return ESP_OK;
 }
 
@@ -662,11 +734,15 @@ esp_err_t flow_controller_run_once(flow_result_t *out, flow_images_t *images, ui
         memset(images, 0, sizeof(*images));
     }
 
+    // Lock order everywhere: s_lock -> camera lock -> s_status_lock. The
+    // camera session opens inside s_lock so a zoom-change buffer reset
+    // can never race a session starting at the old framesize.
+    xSemaphoreTake(s_lock, portMAX_DELAY);
     esp_err_t err = camera_sensor_session_begin();
     if (err != ESP_OK) {
+        xSemaphoreGive(s_lock);
         return err;
     }
-    xSemaphoreTake(s_lock, portMAX_DELAY);
     config_store_load(&s_cfg);
     err = read_locked(&s_cfg, out, images);
     if (err == ESP_OK) {
@@ -678,8 +754,8 @@ esp_err_t flow_controller_run_once(flow_result_t *out, flow_images_t *images, ui
         s_status.previous_value = s_pp.value;
         xSemaphoreGive(s_status_lock);
     }
-    xSemaphoreGive(s_lock);
     camera_sensor_session_end(camera_linger_ms);
+    xSemaphoreGive(s_lock);
 
     if (err != ESP_OK) {
         flow_images_free(images);
@@ -689,11 +765,12 @@ esp_err_t flow_controller_run_once(flow_result_t *out, flow_images_t *images, ui
 
 esp_err_t flow_controller_roi_read(int index, float *out_angle, float *out_confidence, uint32_t camera_linger_ms)
 {
+    xSemaphoreTake(s_lock, portMAX_DELAY);
     esp_err_t err = camera_sensor_session_begin();
     if (err != ESP_OK) {
+        xSemaphoreGive(s_lock);
         return err;
     }
-    xSemaphoreTake(s_lock, portMAX_DELAY);
     config_store_load(&s_cfg);
 
     uint8_t *rgb = NULL;
@@ -716,19 +793,20 @@ esp_err_t flow_controller_roi_read(int index, float *out_angle, float *out_confi
             *out_confidence = res.confidence;
         }
     }
-    xSemaphoreGive(s_lock);
     camera_sensor_session_end(camera_linger_ms);
+    xSemaphoreGive(s_lock);
     return err;
 }
 
 esp_err_t flow_controller_roi_preview(int index, bool resized, uint8_t **out_jpeg, size_t *out_len,
                                       uint32_t camera_linger_ms)
 {
+    xSemaphoreTake(s_lock, portMAX_DELAY);
     esp_err_t err = camera_sensor_session_begin();
     if (err != ESP_OK) {
+        xSemaphoreGive(s_lock);
         return err;
     }
-    xSemaphoreTake(s_lock, portMAX_DELAY);
     config_store_load(&s_cfg);
 
     uint8_t *rgb = NULL;
@@ -742,55 +820,75 @@ esp_err_t flow_controller_roi_preview(int index, bool resized, uint8_t **out_jpe
     if (err == ESP_OK) {
         const config_roi_t *roi = &s_cfg.rois[index];
         img_affine_t map = view_map(&s_cfg, frame_width, frame_height);
+        model_slot_t *model = model_for(roi);
 
-        int w = roi->rect.width;
-        int h = roi->rect.height;
-        uint8_t *crop = heap_caps_malloc((size_t)w * h * 3, MALLOC_CAP_SPIRAM);
-        uint8_t *small = NULL;
-        err = crop != NULL ? ESP_OK : ESP_ERR_NO_MEM;
-        if (err == ESP_OK) {
-            image_warp_bilinear(rgb, frame_width, frame_height, 3, &map, roi->rect.x, roi->rect.y, w, h, 255, crop);
-            uint8_t *img = crop;
-            model_slot_t *model = model_for(roi);
-            if (resized && model->classifier != NULL) {
-                int mc;
-                classifier_input_shape(model->classifier, &w, &h, &mc);
-                small = malloc((size_t)w * h * 3);
-                if (small != NULL && image_resize(crop, roi->rect.width, roi->rect.height, small, w, h, 3)) {
-                    img = small;
-                } else {
-                    err = ESP_ERR_NO_MEM;
-                }
-            }
-            if (err == ESP_OK && !encode_jpeg(img, w, h, out_jpeg, out_len)) {
+        if (resized && model->classifier != NULL) {
+            // Streaming warp+resize: no native crop allocation.
+            int mw, mh, mc;
+            classifier_input_shape(model->classifier, &mw, &mh, &mc);
+            uint8_t *small = malloc((size_t)mw * mh * 3);
+            if (small == NULL ||
+                !image_warp_resize(rgb, frame_width, frame_height, 3, &map, roi->rect.x, roi->rect.y,
+                                   roi->rect.width, roi->rect.height, 255, small, mw, mh, NULL)) {
+                ESP_LOGE(TAG, "no memory to warp-resize the %s preview crop", roi->name);
+                err = ESP_ERR_NO_MEM;
+            } else if (!encode_jpeg(small, mw, mh, out_jpeg, out_len)) {
                 err = ESP_FAIL;
             }
+            free(small);
+        } else {
+            int w = roi->rect.width;
+            int h = roi->rect.height;
+            uint8_t *crop = heap_caps_malloc((size_t)w * h * 3, MALLOC_CAP_SPIRAM);
+            err = crop != NULL ? ESP_OK : ESP_ERR_NO_MEM;
+            if (err == ESP_OK) {
+                image_warp_bilinear(rgb, frame_width, frame_height, 3, &map, roi->rect.x, roi->rect.y, w, h, 255,
+                                    crop);
+                if (!encode_jpeg(crop, w, h, out_jpeg, out_len)) {
+                    err = ESP_FAIL;
+                }
+            } else {
+                ESP_LOGE(TAG, "no PSRAM for the %dx%d %s preview crop (%u free)", w, h, roi->name,
+                         (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+            }
+            heap_caps_free(crop);
         }
-        free(small);
-        heap_caps_free(crop);
     }
-    xSemaphoreGive(s_lock);
     camera_sensor_session_end(camera_linger_ms);
+    xSemaphoreGive(s_lock);
     return err;
 }
 
 esp_err_t flow_controller_sample_crops(bool resized, int type_filter, uint8_t **out_buf, size_t *out_len,
                                        uint32_t camera_linger_ms)
 {
+    xSemaphoreTake(s_lock, portMAX_DELAY);
     esp_err_t err = camera_sensor_session_begin();
     if (err != ESP_OK) {
+        xSemaphoreGive(s_lock);
         return err;
     }
-    xSemaphoreTake(s_lock, portMAX_DELAY);
     config_store_load(&s_cfg);
 
     // The header carries the number of matching windows, so count them
-    // before allocating.
+    // (and size the bundle) before allocating.
     int match_count = 0;
+    size_t capacity = 8, len = 0;
     for (int i = 0; i < s_cfg.roi_count; i++) {
         int t = s_cfg.rois[i].type == CONFIG_ROI_ANALOG ? 1 : 0;
         if (type_filter < 0 || type_filter == t) {
             match_count++;
+            const config_roi_t *roi = &s_cfg.rois[i];
+            size_t pixels = (size_t)roi->rect.width * (size_t)roi->rect.height * 3;
+            if (resized) {
+                model_slot_t *model = model_for(roi);
+                if (model->classifier != NULL) {
+                    int mw, mh, mc;
+                    classifier_input_shape(model->classifier, &mw, &mh, &mc);
+                    pixels = (size_t)mw * (size_t)mh * (size_t)mc;
+                }
+            }
+            capacity += 8 + pixels;
         }
     }
 
@@ -802,12 +900,11 @@ esp_err_t flow_controller_sample_crops(bool resized, int type_filter, uint8_t **
         err = capture_rgb(&rgb, &frame_width, &frame_height, NULL, NULL);
     }
 
-    // Grow as records are appended: one frame is captured for all windows,
-    // so the bundle is one capture rather than one per window.
+    // One frame is captured for all windows, so the bundle is one capture
+    // rather than one per window. Pre-sized above: no realloc while a
+    // crop is held.
     uint8_t *bundle = NULL;
-    size_t capacity = 0, len = 0;
     if (err == ESP_OK) {
-        capacity = 8;
         bundle = heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM);
         if (bundle == NULL) {
             err = ESP_ERR_NO_MEM;
@@ -828,55 +925,57 @@ esp_err_t flow_controller_sample_crops(bool resized, int type_filter, uint8_t **
             if (type_filter >= 0 && type_filter != t) {
                 continue;
             }
+
+            uint8_t *img = NULL;
+            uint8_t *small = NULL;
+            uint8_t *crop = NULL;
             int w = roi->rect.width;
             int h = roi->rect.height;
-            uint8_t *crop = heap_caps_malloc((size_t)w * h * 3, MALLOC_CAP_SPIRAM);
-            if (crop == NULL) {
-                err = ESP_ERR_NO_MEM;
-                break;
-            }
-            if (image_warp_bilinear(rgb, frame_width, frame_height, 3, &map, roi->rect.x, roi->rect.y, w, h, 255,
-                                    crop) > 0) {
-                heap_caps_free(crop);
-                err = ESP_ERR_INVALID_SIZE;
-                break;
-            }
-
-            uint8_t *img = crop;
-            uint8_t *small = NULL;
             int channels = 3;
-            if (resized) {
-                model_slot_t *model = model_for(roi);
-                if (model->classifier != NULL) {
-                    int mc;
-                    classifier_input_shape(model->classifier, &w, &h, &mc);
-                    channels = mc;
-                    small = malloc((size_t)w * h * 3);
-                    if (small == NULL || !image_resize(crop, roi->rect.width, roi->rect.height, small, w, h, 3)) {
-                        free(small);
-                        heap_caps_free(crop);
-                        err = ESP_ERR_NO_MEM;
-                        break;
-                    }
-                    img = small;
-                    if (mc == 1) {
-                        image_rgb888_to_gray8(img, w, h, img);
-                    }
+            model_slot_t *model = model_for(roi);
+            if (resized && model->classifier != NULL) {
+                int mc;
+                classifier_input_shape(model->classifier, &w, &h, &mc);
+                channels = mc;
+                small = malloc((size_t)w * h * 3);
+                bool outside = false;
+                if (small == NULL ||
+                    !image_warp_resize(rgb, frame_width, frame_height, 3, &map, roi->rect.x, roi->rect.y,
+                                       roi->rect.width, roi->rect.height, 255, small, w, h, &outside)) {
+                    free(small);
+                    err = ESP_ERR_NO_MEM;
+                    break;
                 }
+                if (outside) {
+                    free(small);
+                    err = ESP_ERR_INVALID_SIZE;
+                    break;
+                }
+                img = small;
+                if (mc == 1) {
+                    image_rgb888_to_gray8(img, w, h, img);
+                }
+            } else {
+                crop = heap_caps_malloc((size_t)w * h * 3, MALLOC_CAP_SPIRAM);
+                if (crop == NULL) {
+                    err = ESP_ERR_NO_MEM;
+                    break;
+                }
+                if (image_warp_bilinear(rgb, frame_width, frame_height, 3, &map, roi->rect.x, roi->rect.y, w, h,
+                                        255, crop) > 0) {
+                    heap_caps_free(crop);
+                    err = ESP_ERR_INVALID_SIZE;
+                    break;
+                }
+                img = crop;
             }
 
             size_t pixels = (size_t)w * h * (size_t)channels;
             if (len + 8 + pixels > capacity) {
-                size_t grown = (len + 8 + pixels) * 2;
-                uint8_t *bigger = heap_caps_realloc(bundle, grown, MALLOC_CAP_SPIRAM);
-                if (bigger == NULL) {
-                    free(small);
-                    heap_caps_free(crop);
-                    err = ESP_ERR_NO_MEM;
-                    break;
-                }
-                bundle = bigger;
-                capacity = grown;
+                free(small);
+                heap_caps_free(crop);
+                err = ESP_ERR_NO_MEM;
+                break;
             }
             bundle[len++] = (uint8_t)i;
             bundle[len++] = roi->type == CONFIG_ROI_ANALOG ? 1 : 0;
@@ -894,8 +993,8 @@ esp_err_t flow_controller_sample_crops(bool resized, int type_filter, uint8_t **
         }
     }
 
-    xSemaphoreGive(s_lock);
     camera_sensor_session_end(camera_linger_ms);
+    xSemaphoreGive(s_lock);
 
     if (err != ESP_OK) {
         free(bundle);

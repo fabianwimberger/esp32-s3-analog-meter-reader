@@ -521,12 +521,12 @@ let dirty = false;
 
 function status(id, text) { $(id).textContent = text; }
 
-async function postJson(url, body) {
+async function postJson(url, body, timeoutMs = 10000) {
   // Small config POSTs must never leave the UI stuck on "Saving": time
   // out and retry once (a dropped keep-alive connection looks like a hang).
   for (let attempt = 0; attempt < 2; attempt++) {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 10000);
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
       const res = await fetch(url, {
         method: 'POST',
@@ -604,6 +604,13 @@ function markDirty() {
   syncSaveButton();
 }
 
+// A window outside the current view can never be read (the firmware
+// rejects it per-read); after a zoom/pan change the old coordinates may
+// no longer fit the new frame. Canvas is 300x150 until the first frame.
+function roiOutsideFrame(r) {
+  return canvas.width > 300 && (r.x < 0 || r.y < 0 || r.x + r.w > canvas.width || r.y + r.h > canvas.height);
+}
+
 function nextName(type) {
   const prefix = type === 'analog' ? 'ana' : 'dig';
   let n = 1;
@@ -643,6 +650,12 @@ async function saveRois() {
   const err = factorError();
   if (err) {
     status(stepIdx === 2 ? 'dials-status' : 'digits-status', err);
+    return false;
+  }
+  const outside = rois.find(roiOutsideFrame);
+  if (outside) {
+    status(stepIdx === 2 ? 'dials-status' : 'digits-status',
+      `Window ${outside.name} lies outside the frame at this zoom — move or resize it into the view, then save.`);
     return false;
   }
   const payload = sortedRois().map((r) => {
@@ -818,8 +831,9 @@ function drawOverlays() {
   ctx.font = '14px sans-serif';
   rois.forEach((r, i) => {
     const color = r.type === 'analog' ? '#0a0' : '#e00';
-    ctx.strokeStyle = selected === i ? '#08f' : color;
-    ctx.fillStyle = color;
+    const outside = roiOutsideFrame(r);
+    ctx.strokeStyle = outside ? '#f00' : (selected === i ? '#08f' : color);
+    ctx.fillStyle = outside ? '#f00' : color;
     ctx.strokeRect(r.x, r.y, r.w, r.h);
     if (i === selected) {
       ctx.strokeStyle = '#08f';
@@ -828,7 +842,7 @@ function drawOverlays() {
       ctx.setLineDash([]);
       ctx.strokeStyle = color;
     }
-    ctx.fillText(factorLabel(r.place), r.x, r.y - 4);
+    ctx.fillText(factorLabel(r.place) + (outside ? ' (!)' : ''), r.x, r.y - 4);
     if (r.type === 'analog') {
       const cx = r.x + r.w / 2, cy = r.y + r.h / 2, rad = Math.min(r.w, r.h) / 2;
       ctx.beginPath();
@@ -1542,7 +1556,8 @@ function applyStatus(st) {
   const sys = [`Uptime ${Math.floor(st.uptime_s / 3600)}h ${Math.floor((st.uptime_s % 3600) / 60)}m`];
   if (st.rssi !== undefined) sys.push(`WiFi ${st.rssi} dBm`);
   if (st.cpu_temp_c !== undefined) sys.push(`${st.cpu_temp_c.toFixed(1)} °C`);
-  sys.push(`${Math.round(st.heap_internal / 1024)}K int · ${(st.heap_psram / 1048576).toFixed(1)}M PSRAM free`);
+  sys.push(`${Math.round(st.heap_internal / 1024)}K int · ${(st.heap_psram / 1048576).toFixed(1)}M PSRAM free` +
+    (typeof st.heap_psram_largest === 'number' ? ` (${(st.heap_psram_largest / 1048576).toFixed(1)}M largest)` : ''));
   $('d-sys').textContent = sys.join(' · ');
   const maint = !!st.maintenance;
   $('dash-maint-badge').hidden = !maint;
@@ -1902,7 +1917,9 @@ function zoomLabel() { $('zoom-val').textContent = cameraZoom + '×'; }
 // camera so it re-windows; the view (and every window) changes.
 async function applyCamera() {
   stopStream();
-  const result = await postJson('/camera/zoom', { zoom: cameraZoom, x: zoomCx, y: zoomCy });
+  // The device drops its retained frame buffers on a zoom change and may
+  // wait for an in-flight read first, so allow longer than the usual 10s.
+  const result = await postJson('/camera/zoom', { zoom: cameraZoom, x: zoomCx, y: zoomCy }, 20000);
   if (!result.ok) {
     status('view-status', 'Zoom failed: ' + result.text);
     return;
