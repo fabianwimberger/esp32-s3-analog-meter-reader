@@ -49,7 +49,7 @@ bool web_ui_in_maintenance(void)
 #define MAX_JSON_BODY 4096
 // 8KB, not the 4KB default: GET /classify runs the whole read pipeline
 // (JPEG decode, warps, resizes, inference, float logging) on this task.
-#define HTTPD_STACK_SIZE 8192
+#define HTTPD_STACK_SIZE 16384
 // Setup requests keep the camera awake this long afterwards, so
 // consecutive clicks don't each pay the ~4s wake-up.
 #define CAMERA_LINGER_MS 30000
