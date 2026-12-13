@@ -523,6 +523,11 @@ static esp_err_t classify_handler(httpd_req_t *req)
         httpd_resp_sendstr(req, "no reading windows saved, or a window's model is missing");
         return ESP_FAIL;
     }
+    if (err == ESP_ERR_NO_MEM) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                            "out of PSRAM -- reduce the window size or sensor zoom, or reboot the device");
+        return ESP_FAIL;
+    }
     if (err != ESP_OK || !flow.ok) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
                             "read failed -- no usable model, or a window leaves the frame (see log)");
@@ -727,6 +732,11 @@ static esp_err_t roi_preview_handler(httpd_req_t *req)
         httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "no saved window with that index");
         return ESP_FAIL;
     }
+    if (err == ESP_ERR_NO_MEM) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                            "preview failed: out of PSRAM (crop too large at this zoom)");
+        return ESP_FAIL;
+    }
     if (err != ESP_OK) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "preview failed");
         return ESP_FAIL;
@@ -788,6 +798,11 @@ static esp_err_t roi_angle_handler(httpd_req_t *req)
     }
     if (err == ESP_ERR_INVALID_ARG) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "not a dial window");
+        return ESP_FAIL;
+    }
+    if (err == ESP_ERR_NO_MEM) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                            "capture or inference failed: out of PSRAM (crop too large at this zoom)");
         return ESP_FAIL;
     }
     if (err != ESP_OK) {
@@ -1038,6 +1053,8 @@ static esp_err_t status_handler(httpd_req_t *req)
     cJSON_AddNumberToObject(root, "uptime_s", (double)(esp_timer_get_time() / 1000000));
     cJSON_AddNumberToObject(root, "heap_internal", (double)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     cJSON_AddNumberToObject(root, "heap_psram", (double)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    cJSON_AddNumberToObject(root, "heap_psram_largest",
+                            (double)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
     wifi_ap_record_t ap;
     if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
         cJSON_AddNumberToObject(root, "rssi", ap.rssi);
@@ -1084,7 +1101,11 @@ static esp_err_t camera_zoom_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
     // The sensor window is applied at power-up: drop the camera so the
-    // next wake-up uses the new zoom.
+    // next wake-up uses the new zoom. Also drop the retained decoded
+    // frame (sized for the old framesize tier): growing it in place can
+    // fail permanently on a fragmented heap. Blocks until any in-flight
+    // read finishes.
+    flow_controller_reset_buffers();
     camera_sensor_restart();
     httpd_resp_sendstr(req, "ok");
     return ESP_OK;
