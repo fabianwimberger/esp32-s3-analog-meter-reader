@@ -41,10 +41,14 @@ static size_t format_into(char *buf, size_t buf_len, const char *fmt, ...)
 
 size_t mqtt_payload_build_entity_discovery(const mqtt_entity_t *entity, char *buf, size_t buf_len)
 {
+    const char *identifier =
+        non_empty(entity->device_identifier) ? entity->device_identifier : MQTT_DEVICE_IDENTIFIER;
+    const char *device_name = non_empty(entity->device_name) ? entity->device_name : MQTT_DEVICE_NAME;
+
     size_t off = 0;
     bool ok = append(buf, buf_len, &off,
-                     "{\"name\":\"%s\",\"unique_id\":\"" MQTT_DEVICE_IDENTIFIER "-%s\",\"state_topic\":\"%s\"",
-                     entity->name, entity->metric, entity->state_topic);
+                     "{\"name\":\"%s\",\"unique_id\":\"%s-%s\",\"state_topic\":\"%s\"",
+                     entity->name, identifier, entity->metric, entity->state_topic);
 
     if (ok && non_empty(entity->device_class)) {
         ok = append(buf, buf_len, &off, ",\"device_class\":\"%s\"", entity->device_class);
@@ -66,9 +70,10 @@ size_t mqtt_payload_build_entity_discovery(const mqtt_entity_t *entity, char *bu
     }
     if (ok) {
         ok = append(buf, buf_len, &off,
-                    ",\"device\":{\"identifiers\":[\"" MQTT_DEVICE_IDENTIFIER "\"],"
-                    "\"name\":\"" MQTT_DEVICE_NAME "\","
-                    "\"model\":\"" MQTT_DEVICE_MODEL "\"}}");
+                    ",\"device\":{\"identifiers\":[\"%s\"],"
+                    "\"name\":\"%s\","
+                    "\"model\":\"" MQTT_DEVICE_MODEL "\"}}",
+                    identifier, device_name);
     }
 
     return ok ? off : 0;

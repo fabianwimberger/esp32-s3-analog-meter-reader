@@ -88,6 +88,50 @@ TEST_CASE("discovery omits the origin block when it is not given", "[net_mqtt_pa
     TEST_ASSERT_NOT_NULL(strstr(buf, "\"unit_of_measurement\":\"s\""));
 }
 
+TEST_CASE("custom device identity drives unique_id, identifiers and device name", "[net_mqtt_payload]")
+{
+    mqtt_entity_t entity = make_entity("value", "Value", "pressuremeter/main/value");
+    entity.device_identifier = "pressuremeter";
+    entity.device_name = "pressuremeter";
+    entity.origin_name = "pressuremeter";
+    entity.device_class = "pressure";
+    entity.state_class = "measurement";
+    entity.unit = "bar";
+
+    char buf[512];
+    size_t len = mqtt_payload_build_entity_discovery(&entity, buf, sizeof(buf));
+    TEST_ASSERT_GREATER_THAN(0, len);
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"unique_id\":\"pressuremeter-value\""));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"state_topic\":\"pressuremeter/main/value\""));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"origin\":{\"name\":\"pressuremeter\",\"sw_version\":\"0.3.0\"}"));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"identifiers\":[\"pressuremeter\"]"));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"name\":\"pressuremeter\""));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"model\":\"Meter Digitizer\""));
+    TEST_ASSERT_NULL(strstr(buf, "watermeter"));
+}
+
+TEST_CASE("discovery without device identity keeps the watermeter default", "[net_mqtt_payload]")
+{
+    mqtt_entity_t entity = make_entity("value", "Value", "watermeter/main/value");
+    // device_identifier/device_name stay NULL (make_entity doesn't set them).
+
+    char buf[512];
+    size_t len = mqtt_payload_build_entity_discovery(&entity, buf, sizeof(buf));
+    TEST_ASSERT_GREATER_THAN(0, len);
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"unique_id\":\"watermeter-value\""));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"identifiers\":[\"watermeter\"]"));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"name\":\"watermeter\""));
+
+    // Empty strings fall back to the default identity as well.
+    entity.device_identifier = "";
+    entity.device_name = "";
+    len = mqtt_payload_build_entity_discovery(&entity, buf, sizeof(buf));
+    TEST_ASSERT_GREATER_THAN(0, len);
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"unique_id\":\"watermeter-value\""));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"identifiers\":[\"watermeter\"]"));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"name\":\"watermeter\""));
+}
+
 TEST_CASE("discovery payload fails to fit a too-small buffer", "[net_mqtt_payload]")
 {
     mqtt_entity_t entity = make_entity("value", "Value", "watermeter/main/value");

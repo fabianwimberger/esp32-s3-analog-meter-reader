@@ -139,6 +139,45 @@ const char *config_meter_default_unit(config_meter_type_t type)
     }
 }
 
+bool config_mqtt_device_name_is_valid(const char *name)
+{
+    if (name == NULL) {
+        return false;
+    }
+    size_t len = strlen(name);
+    if (len == 0) {
+        return true;
+    }
+    if (len > CONFIG_MQTT_DEVICE_NAME_MAX_LEN) {
+        return false;
+    }
+    for (size_t i = 0; i < len; i++) {
+        char c = name[i];
+        bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+        if (!ok) {
+            return false;
+        }
+    }
+    return true;
+}
+
+const char *config_mqtt_effective_name(const config_mqtt_t *mqtt)
+{
+    if (mqtt != NULL && mqtt->device_name[0] != '\0' && config_mqtt_device_name_is_valid(mqtt->device_name)) {
+        return mqtt->device_name;
+    }
+    return CONFIG_MQTT_DEFAULT_DEVICE_NAME;
+}
+
+// An invalid or overlong stored name falls back to the default instead
+// of publishing under a broken identity.
+static void sanitize_device_name(char *name)
+{
+    if (!config_mqtt_device_name_is_valid(name)) {
+        name[0] = '\0';
+    }
+}
+
 // Home Assistant only accepts the superscript forms for volume units;
 // users type "m3".
 static void normalize_unit(char *unit)
@@ -334,6 +373,10 @@ size_t config_encode_json(const config_t *cfg, char *buf, size_t buf_len)
     cJSON_AddStringToObject(mqtt, "password", cfg->mqtt.password);
     cJSON_AddStringToObject(mqtt, "unit", cfg->mqtt.unit);
     cJSON_AddStringToObject(mqtt, "meter_type", config_meter_type_name(cfg->mqtt.meter_type));
+    // Omitted when empty so default configs keep the pre-device_name shape.
+    if (cfg->mqtt.device_name[0] != '\0') {
+        cJSON_AddStringToObject(mqtt, "device_name", cfg->mqtt.device_name);
+    }
 
     cJSON *tftp = cJSON_AddObjectToObject(root, "tftp");
     cJSON_AddBoolToObject(tftp, "enabled", cfg->tftp.enabled);
@@ -413,6 +456,8 @@ bool config_decode_json(const char *json, config_t *out)
         get_string(mqtt, "password", out->mqtt.password, sizeof(out->mqtt.password));
         get_string(mqtt, "unit", out->mqtt.unit, sizeof(out->mqtt.unit));
         normalize_unit(out->mqtt.unit);
+        get_string(mqtt, "device_name", out->mqtt.device_name, sizeof(out->mqtt.device_name));
+        sanitize_device_name(out->mqtt.device_name);
         const cJSON *meter_type = cJSON_GetObjectItemCaseSensitive(mqtt, "meter_type");
         if (cJSON_IsString(meter_type) && meter_type->valuestring != NULL) {
             out->mqtt.meter_type = config_meter_type_from_name(meter_type->valuestring);

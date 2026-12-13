@@ -20,6 +20,11 @@
 #define CONFIG_MAX_ROIS 16
 #define CONFIG_ROI_NAME_LEN 12
 
+// Home Assistant device/topic identity (see config_mqtt_t.device_name):
+// empty keeps the default name of the device this firmware replaces.
+#define CONFIG_MQTT_DEVICE_NAME_MAX_LEN 24
+#define CONFIG_MQTT_DEFAULT_DEVICE_NAME "watermeter"
+
 // Geometry reuses image_pipeline's img_point_t/img_rect_t directly.
 
 typedef struct {
@@ -83,6 +88,11 @@ typedef struct {
     // Omitted from the HA discovery payload when empty.
     char unit[16];
     config_meter_type_t meter_type;
+    // HA device identity and topic prefix ("<name>/..."): empty keeps
+    // the default "watermeter" device. A second meter on the same
+    // broker sets its own name (e.g. "pressuremeter") so HA creates a
+    // separate device instead of merging the two.
+    char device_name[32];
 } config_mqtt_t;
 
 // HA discovery metadata for a meter type. device_class/default_unit are
@@ -95,6 +105,15 @@ const char *config_meter_default_unit(config_meter_type_t type);
 const char *config_meter_type_name(config_meter_type_t type);
 // Unknown names fall back to CONFIG_METER_WATER.
 config_meter_type_t config_meter_type_from_name(const char *name);
+
+// Effective HA device/topic identity: device_name when set and valid,
+// else the default "watermeter". The stored name is validated on
+// decode; this also guards a hand-built config struct.
+const char *config_mqtt_effective_name(const config_mqtt_t *mqtt);
+// True when name is empty (use the default) or 1-24 characters of
+// [a-z0-9_-]: the cap keeps every "<name>/<path>" topic bounded, and
+// the charset keeps names valid as HA identifiers and topic segments.
+bool config_mqtt_device_name_is_valid(const char *name);
 
 typedef struct {
     // TFTP image upload: after each successful read, the full camera frame

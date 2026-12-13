@@ -220,6 +220,9 @@ void app_main(void)
     s_tftp_cfg = cfg.tftp;
     strncpy(s_device_id, id, sizeof(s_device_id) - 1);
     s_upload_seq = esp_random();
+    // DHCP/DNS name follows the MQTT identity ("watermeter" by default),
+    // before the first STA start carries it.
+    net_wifi_set_hostname(config_mqtt_effective_name(&cfg.mqtt));
 
     bool configured = cfg.wifi.ssid[0] != '\0';
     if (configured) {
