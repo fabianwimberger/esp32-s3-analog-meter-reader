@@ -615,6 +615,32 @@ static esp_err_t rois_set_handler(httpd_req_t *req)
                 return ESP_FAIL;
             }
         }
+        const cJSON *points =
+            cJSON_IsObject(roi_item) ? cJSON_GetObjectItemCaseSensitive(roi_item, "scale_points") : NULL;
+        if (points != NULL) {
+            const cJSON *type = cJSON_GetObjectItemCaseSensitive(roi_item, "type");
+            bool analog = cJSON_IsString(type) && type->valuestring != NULL && strcmp(type->valuestring, "analog") == 0;
+            bool valid = analog && cJSON_IsArray(points) &&
+                         cJSON_GetArraySize(points) <= CONFIG_ANALOG_INTERMEDIATE_POINTS_MAX;
+            const cJSON *point;
+            if (valid) {
+                cJSON_ArrayForEach(point, points)
+                {
+                    valid = cJSON_IsObject(point) &&
+                            cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(point, "angle")) &&
+                            cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(point, "value"));
+                    if (!valid) {
+                        break;
+                    }
+                }
+            }
+            if (!valid) {
+                cJSON_Delete(json);
+                httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                    "scale_points must be an array of {angle,value} on analog windows (max 8)");
+                return ESP_FAIL;
+            }
+        }
     }
 
     config_roi_t parsed[CONFIG_MAX_ROIS];

@@ -272,6 +272,50 @@ TEST_CASE("effective count and precision follow the highest opted-in dial", "[co
     TEST_ASSERT_EQUAL_INT(2, config_rois_precision(legacy, 3));
 }
 
+TEST_CASE("analog scale points round-trip; omitted when empty", "[config_codec]")
+{
+    config_t cfg;
+    config_set_defaults(&cfg);
+    cfg.roi_count = 1;
+    cfg.rois[0] = (config_roi_t){ .name = "ana1", .type = CONFIG_ROI_ANALOG, .place = 0,
+                                  .rect = { 10, 20, 80, 80 }, .min_angle = 225, .max_angle = 135,
+                                  .min_value = 0, .max_value = 4,
+                                  .scale_points = { { 292.5f, 1 }, { 0.0f, 2 }, { 67.5f, 3 } },
+                                  .scale_point_count = 3 };
+
+    char buf[1024];
+    TEST_ASSERT_GREATER_THAN(0, config_encode_json(&cfg, buf, sizeof(buf)));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"scale_points\""));
+
+    config_t decoded;
+    TEST_ASSERT_TRUE(config_decode_json(buf, &decoded));
+    TEST_ASSERT_EQUAL_INT(3, decoded.rois[0].scale_point_count);
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 292.5f, decoded.rois[0].scale_points[0].angle);
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, 2.0f, decoded.rois[0].scale_points[1].value);
+
+    decoded.rois[0].scale_point_count = 0;
+    char *rois_json = cJSON_PrintUnformatted(config_rois_to_json(decoded.rois, decoded.roi_count));
+    TEST_ASSERT_NOT_NULL(rois_json);
+    TEST_ASSERT_NULL(strstr(rois_json, "\"scale_points\""));
+    cJSON_free(rois_json);
+}
+
+TEST_CASE("invalid scale points are dropped by normalize", "[config_codec]")
+{
+    config_roi_t rois[1] = { { .type = CONFIG_ROI_ANALOG, .place = 0, .min_angle = 225, .max_angle = 135,
+                               .min_value = 0, .max_value = 200,
+                               .scale_points = { { 10.0f, 50 }, { 5.0f, 100 } }, .scale_point_count = 2 } };
+    int count = 1, decimals = 0;
+    TEST_ASSERT_TRUE(config_rois_normalize(rois, &count, &decimals));
+    TEST_ASSERT_EQUAL_INT(0, rois[0].scale_point_count);
+
+    rois[0].scale_points[0] = (config_scale_point_t){ 292.5f, 50 };
+    rois[0].scale_points[1] = (config_scale_point_t){ 0.0f, 100 };
+    rois[0].scale_point_count = 2;
+    TEST_ASSERT_TRUE(config_rois_normalize(rois, &count, &decimals));
+    TEST_ASSERT_EQUAL_INT(2, rois[0].scale_point_count);
+}
+
 TEST_CASE("a v10 config migrates places from its order and decimals", "[config_codec]")
 {
     config_t decoded;

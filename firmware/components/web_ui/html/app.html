@@ -651,6 +651,9 @@ async function saveRois() {
       c.min_angle = r.min_angle; c.max_angle = r.max_angle;
       c.min_value = r.min_value; c.max_value = r.max_value; c.ccw = r.ccw;
       if (r.decimals > 0) c.decimals = r.decimals;
+      if (Array.isArray(r.scale_points) && r.scale_points.length) {
+        c.scale_points = r.scale_points.map((p) => ({ angle: p.angle, value: p.value }));
+      }
     }
     return c;
   });
@@ -989,7 +992,7 @@ canvas.addEventListener('pointerup', () => {
       Object.assign(placing.replace, box);
     } else {
       rois.push({ name: nextName('analog'), type: 'analog', place: placing.place, ...box,
-                  min_angle: 0, max_angle: 0, min_value: 0, max_value: 10, ccw: false, decimals: 0,
+                  min_angle: 0, max_angle: 0, min_value: 0, max_value: 10, ccw: false, decimals: 0, scale_points: [],
                   _calib: [null, null], _points: [] });
       selected = rois.length - 1;
     }
@@ -1024,7 +1027,15 @@ function coordField(r, key) {
   el.type = 'number';
   el.className = 'coord';
   el.value = r[key];
-  el.onchange = () => { r[key] = Number(el.value); markDirty(); };
+  el.onchange = () => {
+    r[key] = Number(el.value);
+    // Hand-editing the scale endpoints invalidates clicked intermediates.
+    if (r.type === 'analog' && ['min_angle', 'max_angle', 'min_value', 'max_value'].includes(key)) {
+      r.scale_points = [];
+      r._points = [];
+    }
+    markDirty();
+  };
   return el;
 }
 
@@ -1179,10 +1190,30 @@ function applyScalePoints(r) {
     turn += ((byValue[i + 1].angle - byValue[i].angle + 540) % 360) - 180;
   }
   r.ccw = turn < 0;
+  // Intermediate points (all but the extremes) persist as a piecewise
+  // scale; validate them in directed-offset space before applying.
+  const wrap360 = (v) => ((v % 360) + 360) % 360;
+  let sweep = wrap360(r.ccw ? lo.angle - hi.angle : hi.angle - lo.angle);
+  if (sweep === 0) sweep = 360;
+  const intermediates = byValue.slice(1, -1);
+  let prevOffset = 0;
+  for (const p of intermediates) {
+    const off = wrap360(r.ccw ? lo.angle - p.angle : p.angle - lo.angle);
+    if (!(off > prevOffset && off < sweep)) {
+      status('calib-status', 'Scale points must be in increasing angle order between the lowest and highest marks — check the highlighted points and try again.');
+      return;
+    }
+    prevOffset = off;
+  }
+  if (intermediates.length > 8) {
+    status('calib-status', 'Too many intermediate points (max 8) — remove some marks.');
+    return;
+  }
   r.min_angle = Number(lo.angle.toFixed(1));
   r.min_value = lo.value;
   r.max_angle = Number(hi.angle.toFixed(1));
   r.max_value = hi.value;
+  r.scale_points = intermediates.map((p) => ({ angle: Number(p.angle.toFixed(1)), value: p.value }));
   markDirty();
   renderLists();
   status('calib-status', `Scale set: ${r.min_angle}° -> ${r.min_value}, ` +
@@ -1240,6 +1271,10 @@ function applyCalib(r) {
   r.min_value = loValue;
   r.max_angle = Number(hi.angle.toFixed(1));
   r.max_value = hiValue;
+  // Reading-based angles live in the model's domain; clicked-mark
+  // intermediates would be inconsistent with them.
+  r.scale_points = [];
+  r._points = [];
   markDirty();
   renderLists();
   status('calib-status', `Applied ${r.min_angle}° -> ${loValue}, ${r.max_angle}° -> ${hiValue}. Save (Next).`);
@@ -1355,7 +1390,12 @@ function renderDials() {
     const dir = document.createElement('select');
     dir.innerHTML = '<option value="0">clockwise</option><option value="1">counterclockwise</option>';
     dir.value = r.ccw ? '1' : '0';
-    dir.onchange = () => { r.ccw = dir.value === '1'; markDirty(); };
+    dir.onchange = () => {
+      r.ccw = dir.value === '1';
+      r.scale_points = [];
+      r._points = [];
+      markDirty();
+    };
     ccw.append(dir);
     scale.append(ccw);
     card.append(scale);
@@ -1926,8 +1966,14 @@ $('zoom-reset').onclick = () => {
     }
     if (r.type === 'analog') {
       if (r.decimals === undefined || r.decimals === null) r.decimals = 0;
+      if (!Array.isArray(r.scale_points)) r.scale_points = [];
       r._calib = [null, null];
-      r._points = [];
+      // Rehydrate the clicked marks (endpoints + intermediates) for display.
+      const cx = r.x + r.w / 2, cy = r.y + r.h / 2, rad = Math.min(r.w, r.h) / 2;
+      const mk = (angle, value) => { const [x, y] = pointAt(cx, cy, rad, angle); return { x, y, angle, value }; };
+      r._points = [mk(r.min_angle, r.min_value),
+        ...r.scale_points.map((p) => mk(p.angle, p.value)),
+        mk(r.max_angle, r.max_value)];
     }
   });
 

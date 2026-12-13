@@ -37,6 +37,15 @@ typedef enum {
     CONFIG_ROI_ANALOG,
 } config_roi_type_t;
 
+// Intermediate scale points for an analog ROI (endpoints stay in
+// min/max_*). Count 0 = legacy two-point linear scale.
+#define CONFIG_ANALOG_INTERMEDIATE_POINTS_MAX 8
+
+typedef struct {
+    float angle;
+    float value;
+} config_scale_point_t;
+
 typedef struct {
     // Used in upload file names ("dig1", "ana2").
     char name[CONFIG_ROI_NAME_LEN];
@@ -61,6 +70,10 @@ typedef struct {
     // ROIs below it are ignored, and the published precision gains this
     // many places (see config_rois_precision).
     int decimals;
+    // Analog only: intermediate (angle, value) scale points between the
+    // endpoints, in increasing directed-offset order.
+    config_scale_point_t scale_points[CONFIG_ANALOG_INTERMEDIATE_POINTS_MAX];
+    uint8_t scale_point_count;
 } config_roi_t;
 
 // What the meter measures: drives the Home Assistant device_class,

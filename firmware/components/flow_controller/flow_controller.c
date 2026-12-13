@@ -465,6 +465,8 @@ static esp_err_t read_roi(const config_roi_t *roi, const uint8_t *rgb, int frame
             .min_value = roi->min_value,
             .max_value = roi->max_value,
             .ccw = roi->ccw,
+            .intermediates = (meter_scale_point_t *)roi->scale_points,
+            .intermediate_count = roi->scale_point_count,
         };
         res->value = meter_analog_value(&scale, result.value);
     } else {

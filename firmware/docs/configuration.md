@@ -92,7 +92,11 @@ and the reading windows (ROIs) together.
   sweeps wider than half a turn) — no model needed. Alternatively
   **Add dial**'s reading-based calibration reads the needle angle (via
   `GET /roi/angle`) while you type what the gauge shows, at two
-  different needle positions.
+  different needle positions. Clicking more than two scale points
+  stores them as intermediate `scale_points` and the firmware
+  interpolates piecewise between all of them (two-point linear when
+  none are stored), which corrects mark-spacing distortion across the
+  dial face.
 - `decimals` — how many of the last positions are after the decimal
   point. A dial above another dial takes the digit consistent with the
   one below it; the lowest position keeps its fraction. A single analog

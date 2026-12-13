@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 void config_set_defaults(config_t *out)
@@ -174,6 +175,16 @@ cJSON *config_rois_to_json(const config_roi_t *rois, int count)
                 // to pre-decimals firmware (upgrade/downgrade safe).
                 cJSON_AddNumberToObject(obj, "decimals", roi->decimals);
             }
+            if (roi->scale_point_count > 0) {
+                cJSON *points = cJSON_CreateArray();
+                for (int i = 0; i < roi->scale_point_count && i < CONFIG_ANALOG_INTERMEDIATE_POINTS_MAX; i++) {
+                    cJSON *point = cJSON_CreateObject();
+                    cJSON_AddNumberToObject(point, "angle", round3(roi->scale_points[i].angle));
+                    cJSON_AddNumberToObject(point, "value", round3(roi->scale_points[i].value));
+                    cJSON_AddItemToArray(points, point);
+                }
+                cJSON_AddItemToObject(obj, "scale_points", points);
+            }
         }
         cJSON_AddItemToArray(array, obj);
     }
@@ -212,9 +223,72 @@ int config_rois_from_json(const cJSON *array, config_roi_t *out, int max)
         if (roi->type == CONFIG_ROI_ANALOG) {
             int d = get_int(obj, "decimals", 0);
             roi->decimals = d < 0 ? 0 : (d > 2 ? 2 : d);
+            const cJSON *points = cJSON_GetObjectItemCaseSensitive(obj, "scale_points");
+            if (cJSON_IsArray(points)) {
+                const cJSON *point;
+                cJSON_ArrayForEach(point, points)
+                {
+                    if (roi->scale_point_count >= CONFIG_ANALOG_INTERMEDIATE_POINTS_MAX ||
+                        !cJSON_IsObject(point)) {
+                        continue;
+                    }
+                    const cJSON *angle = cJSON_GetObjectItemCaseSensitive(point, "angle");
+                    const cJSON *value = cJSON_GetObjectItemCaseSensitive(point, "value");
+                    if (!cJSON_IsNumber(angle) || !cJSON_IsNumber(value)) {
+                        continue;
+                    }
+                    roi->scale_points[roi->scale_point_count].angle = (float)angle->valuedouble;
+                    roi->scale_points[roi->scale_point_count].value = (float)value->valuedouble;
+                    roi->scale_point_count++;
+                }
+            }
         }
     }
     return count;
+}
+
+static double directed_wrap(double v)
+{
+    double r = fmod(v, 360.0);
+    return r < 0.0 ? r + 360.0 : r;
+}
+
+// Drops intermediate scale points that cannot describe a monotonic
+// piecewise scale (offsets not strictly increasing inside the sweep, or
+// values not monotonic in travel order): the stored linear endpoints
+// then apply, exactly as configs without intermediates.
+static void validate_scale_points(config_roi_t *roi)
+{
+    if (roi->scale_point_count == 0) {
+        return;
+    }
+    if (roi->scale_point_count > CONFIG_ANALOG_INTERMEDIATE_POINTS_MAX ||
+        roi->max_value == roi->min_value) {
+        roi->scale_point_count = 0;
+        return;
+    }
+    double sweep = directed_wrap(roi->ccw ? (double)roi->min_angle - roi->max_angle
+                                         : (double)roi->max_angle - roi->min_angle);
+    if (sweep == 0.0) {
+        sweep = 360.0;
+    }
+    double dir = roi->max_value > roi->min_value ? 1.0 : -1.0;
+    double prev_offset = 0.0;
+    double prev_value = roi->min_value;
+    for (int i = 0; i < roi->scale_point_count; i++) {
+        double off = directed_wrap(roi->ccw ? (double)roi->min_angle - roi->scale_points[i].angle
+                                           : (double)roi->scale_points[i].angle - roi->min_angle);
+        if (!(off > prev_offset && off < sweep) ||
+            (roi->scale_points[i].value - prev_value) * dir <= 0.0) {
+            roi->scale_point_count = 0;
+            return;
+        }
+        prev_offset = off;
+        prev_value = roi->scale_points[i].value;
+    }
+    if ((roi->max_value - prev_value) * dir <= 0.0) {
+        roi->scale_point_count = 0;
+    }
 }
 
 bool config_rois_normalize(config_roi_t *rois, int *count, int *decimals)
@@ -223,7 +297,11 @@ bool config_rois_normalize(config_roi_t *rois, int *count, int *decimals)
     if (n < 0 || n > CONFIG_MAX_ROIS) {
         return false;
     }
-    config_roi_t work[CONFIG_MAX_ROIS];
+    // Heap, not stack: 16 ROIs with scale points outgrow small task stacks.
+    config_roi_t *work = (config_roi_t *)malloc(sizeof(config_roi_t) * CONFIG_MAX_ROIS);
+    if (work == NULL) {
+        return false;
+    }
     for (int i = 0; i < n; i++) {
         work[i] = rois[i];
         if (work[i].place == CONFIG_ROI_PLACE_UNSET) {
@@ -242,6 +320,7 @@ bool config_rois_normalize(config_roi_t *rois, int *count, int *decimals)
     }
     for (int i = 1; i < n; i++) {
         if (work[i].place != work[i - 1].place - 1) {
+            free(work);
             return false;
         }
     }
@@ -253,14 +332,17 @@ bool config_rois_normalize(config_roi_t *rois, int *count, int *decimals)
             } else if (work[i].decimals > 2) {
                 work[i].decimals = 2;
             }
+            validate_scale_points(&work[i]);
         } else {
             work[i].decimals = 0;
+            work[i].scale_point_count = 0;
         }
         if (work[i].place < 0) {
             after++;
         }
     }
     memcpy(rois, work, sizeof(work[0]) * (size_t)n);
+    free(work);
     *decimals = after;
     return true;
 }
