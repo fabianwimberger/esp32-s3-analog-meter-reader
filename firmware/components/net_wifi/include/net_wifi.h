@@ -19,6 +19,11 @@ typedef struct {
 // after a failed STA start: the stack is reused, only the mode changes.
 esp_err_t net_wifi_start_ap(const char *ssid);
 
+// DHCP hostname of the STA interface (DNS name on the LAN). Call before
+// starting STA/AP so the first DHCP request already carries it; an
+// empty or NULL name keeps the current one (default "watermeter").
+void net_wifi_set_hostname(const char *hostname);
+
 // Starts STA without waiting. It reconnects on every disconnect for as
 // long as it runs -- before the first connection and after any later
 // drop -- so a router reboot never strands the device.

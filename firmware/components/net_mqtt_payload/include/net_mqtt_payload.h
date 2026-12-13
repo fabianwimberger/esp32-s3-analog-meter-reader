@@ -4,18 +4,21 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// The Home Assistant identity of the device this firmware can replace
-// (an AI-on-the-edge meter digitizer). HA matches a device by its
-// identifier, so keeping these values keeps the existing device and all
-// of its entities instead of adding a second one.
+// The default Home Assistant identity of the device this firmware can
+// replace (an AI-on-the-edge meter digitizer). HA matches a device by
+// its identifier, so keeping these values keeps the existing device and
+// all of its entities instead of adding a second one. A device with a
+// configured name (see config_mqtt_effective_name) passes its own
+// identity through the entity instead; NULL/empty fields here fall
+// back to these defaults.
 #define MQTT_DEVICE_IDENTIFIER "watermeter"
 #define MQTT_DEVICE_NAME "watermeter"
 #define MQTT_DEVICE_MODEL "Meter Digitizer"
 
 // One entity of the flat topic scheme: one value per topic under
-// `watermeter/`, unique_id "watermeter-<metric>". `state_topic` carries
-// the value directly (no value_template), `metric` is the topic leaf and
-// the unique_id suffix.
+// `<device_name>/`, unique_id "<device_name>-<metric>". `state_topic`
+// carries the value directly (no value_template), `metric` is the topic
+// leaf and the unique_id suffix.
 //
 // `device_class`, `state_class` and `unit` are omitted when NULL or
 // empty. `state_class` drives HA's statistics: "total_increasing" for a
@@ -32,14 +35,19 @@ typedef struct {
     const char *unit;
     const char *origin_name;
     const char *origin_sw;
+    // Runtime HA identity: device_identifier prefixes the unique_id and
+    // lists as the device identifier, device_name names the device.
+    // NULL/empty falls back to MQTT_DEVICE_IDENTIFIER / MQTT_DEVICE_NAME.
+    const char *device_identifier;
+    const char *device_name;
 } mqtt_entity_t;
 
 // Builds the retained discovery config for one entity (published to
-// homeassistant/sensor/watermeter/<metric>/config by net_mqtt).
+// homeassistant/sensor/<device_identifier>/<metric>/config by net_mqtt).
 // Returns the length written, or 0 if it didn't fit in `buf_len`.
 size_t mqtt_payload_build_entity_discovery(const mqtt_entity_t *entity, char *buf, size_t buf_len);
 
-// Everything the `watermeter/main/json` blob carries. Every value is a
+// Everything the `<device_name>/main/json` blob carries. Every value is a
 // string, the way the old device sent it:
 // {"value":"135.6582","raw":"0013N.6582","pre":"135.6583",
 //  "error":"N filled","rate":"0.000000","timestamp":"2026-12-07T10:00:00+0100"}

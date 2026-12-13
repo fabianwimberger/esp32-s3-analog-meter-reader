@@ -354,8 +354,8 @@ body.dash #back, body.dash #next { display: none; }
 
   <h3>MQTT</h3>
   <p class="hint">Publishes each reading to Home Assistant (via MQTT
-  discovery) and to <code>watermeter/main/value</code> (plus diagnostic
-  topics). Works standalone without TFTP. Saving restarts the device.</p>
+  discovery) under the device name set below, plus diagnostic
+  topics. Works standalone without TFTP. Saving restarts the device.</p>
   <form id="mqtt-form">
     <label><input type="checkbox" name="enabled"> Enabled</label>
     <label>Broker host</label>
@@ -366,6 +366,8 @@ body.dash #back, body.dash #next { display: none; }
     <input name="username">
     <label>Password (leave empty to keep the current one)</label>
     <input name="password" type="password">
+    <label>Device name (Home Assistant device and topic prefix; a-z, 0-9, '-' and '_', empty = watermeter)</label>
+    <input name="device_name" placeholder="watermeter (default)">
     <label>Meter type (sets the Home Assistant device class and statistics)</label>
     <select name="meter_type">
       <option value="water">Water meter — m³, cumulative</option>
@@ -1798,6 +1800,7 @@ document.getElementById('mqtt-form').addEventListener('submit', async (e) => {
     port: parseInt(form.get('port'), 10) || 1883,
     username: form.get('username'),
     password: form.get('password'),
+    device_name: form.get('device_name'),
     unit: form.get('unit'),
     meter_type: form.get('meter_type'),
   });
@@ -2000,6 +2003,7 @@ $('zoom-reset').onclick = () => {
   mqtt.port.value = cfg.mqtt.port;
   mqtt.username.value = cfg.mqtt.username;
   mqtt.meter_type.value = cfg.mqtt.meter_type;
+  mqtt.device_name.value = cfg.mqtt.device_name || '';
   mqtt.unit.value = cfg.mqtt.unit;
   const meterUnits = { water: 'm³', gas: 'm³', energy: 'kWh', power: 'W', none: '' };
   const syncUnitHint = () => { mqtt.unit.placeholder = meterUnits[mqtt.meter_type.value] || ''; };

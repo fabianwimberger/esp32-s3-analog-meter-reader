@@ -494,6 +494,7 @@ static esp_err_t config_get_handler(httpd_req_t *req)
     cJSON_AddStringToObject(mqtt, "username", cfg.mqtt.username);
     cJSON_AddStringToObject(mqtt, "unit", cfg.mqtt.unit);
     cJSON_AddStringToObject(mqtt, "meter_type", config_meter_type_name(cfg.mqtt.meter_type));
+    cJSON_AddStringToObject(mqtt, "device_name", cfg.mqtt.device_name);
     cJSON *tftp = cJSON_AddObjectToObject(root, "tftp");
     cJSON_AddBoolToObject(tftp, "enabled", cfg.tftp.enabled);
     cJSON_AddStringToObject(tftp, "host", cfg.tftp.host);
@@ -880,10 +881,21 @@ static esp_err_t mqtt_set_handler(httpd_req_t *req)
     const cJSON *password = cJSON_GetObjectItemCaseSensitive(json, "password");
     const cJSON *unit = cJSON_GetObjectItemCaseSensitive(json, "unit");
     const cJSON *meter_type = cJSON_GetObjectItemCaseSensitive(json, "meter_type");
+    const cJSON *device_name = cJSON_GetObjectItemCaseSensitive(json, "device_name");
 
     if (!cJSON_IsBool(enabled)) {
         cJSON_Delete(json);
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "enabled (bool) is required");
+        return ESP_FAIL;
+    }
+    // Optional: absent keeps the stored name, empty resets to the
+    // default, anything else must be a valid device name.
+    if (device_name != NULL &&
+        (!cJSON_IsString(device_name) || device_name->valuestring == NULL ||
+         !config_mqtt_device_name_is_valid(device_name->valuestring))) {
+        cJSON_Delete(json);
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                            "device_name must be empty or 1-24 characters of [a-z0-9_-]");
         return ESP_FAIL;
     }
     bool enable_mqtt = cJSON_IsTrue(enabled);
@@ -922,6 +934,11 @@ static esp_err_t mqtt_set_handler(httpd_req_t *req)
     }
     if (cJSON_IsString(meter_type) && meter_type->valuestring != NULL) {
         cfg.mqtt.meter_type = config_meter_type_from_name(meter_type->valuestring);
+    }
+    if (device_name != NULL) {
+        // Validated above; an empty value resets to the default name.
+        strncpy(cfg.mqtt.device_name, device_name->valuestring, sizeof(cfg.mqtt.device_name) - 1);
+        cfg.mqtt.device_name[sizeof(cfg.mqtt.device_name) - 1] = '\0';
     }
     cJSON_Delete(json);
 

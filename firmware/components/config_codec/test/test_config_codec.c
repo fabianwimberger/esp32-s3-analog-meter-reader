@@ -48,6 +48,79 @@ TEST_CASE("round-trips MQTT settings through JSON", "[config_codec]")
     TEST_ASSERT_EQUAL(CONFIG_METER_GAS, decoded.mqtt.meter_type);
 }
 
+TEST_CASE("mqtt device name defaults to watermeter and is omitted from JSON", "[config_codec]")
+{
+    config_t cfg;
+    config_set_defaults(&cfg);
+    TEST_ASSERT_EQUAL_STRING("", cfg.mqtt.device_name);
+    TEST_ASSERT_EQUAL_STRING("watermeter", config_mqtt_effective_name(&cfg.mqtt));
+    TEST_ASSERT_EQUAL_STRING("watermeter", CONFIG_MQTT_DEFAULT_DEVICE_NAME);
+
+    char buf[1024];
+    TEST_ASSERT_GREATER_THAN(0, config_encode_json(&cfg, buf, sizeof(buf)));
+    TEST_ASSERT_NULL(strstr(buf, "device_name"));
+
+    config_t decoded;
+    TEST_ASSERT_TRUE(config_decode_json(buf, &decoded));
+    TEST_ASSERT_EQUAL_STRING("", decoded.mqtt.device_name);
+    TEST_ASSERT_EQUAL_STRING("watermeter", config_mqtt_effective_name(&decoded.mqtt));
+    // A document without the key (older schema) keeps the default too.
+    TEST_ASSERT_TRUE(config_decode_json("{\"schema_version\":12,\"mqtt\":{\"enabled\":true}}", &decoded));
+    TEST_ASSERT_EQUAL_STRING("", decoded.mqtt.device_name);
+}
+
+TEST_CASE("mqtt device name round-trips when set", "[config_codec]")
+{
+    config_t cfg;
+    config_set_defaults(&cfg);
+    strcpy(cfg.mqtt.device_name, "pressuremeter");
+
+    char buf[1024];
+    TEST_ASSERT_GREATER_THAN(0, config_encode_json(&cfg, buf, sizeof(buf)));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"device_name\":\"pressuremeter\""));
+
+    config_t decoded;
+    TEST_ASSERT_TRUE(config_decode_json(buf, &decoded));
+    TEST_ASSERT_EQUAL_STRING("pressuremeter", decoded.mqtt.device_name);
+    TEST_ASSERT_EQUAL_STRING("pressuremeter", config_mqtt_effective_name(&decoded.mqtt));
+}
+
+TEST_CASE("mqtt device name validation follows the charset and length cap", "[config_codec]")
+{
+    TEST_ASSERT_TRUE(config_mqtt_device_name_is_valid(""));
+    TEST_ASSERT_TRUE(config_mqtt_device_name_is_valid("pressuremeter"));
+    TEST_ASSERT_TRUE(config_mqtt_device_name_is_valid("my-meter_01"));
+    TEST_ASSERT_TRUE(config_mqtt_device_name_is_valid("abcdefghijklmnopqrstuvwx")); // exactly 24
+    TEST_ASSERT_FALSE(config_mqtt_device_name_is_valid("abcdefghijklmnopqrstuvwxy")); // 25
+    TEST_ASSERT_FALSE(config_mqtt_device_name_is_valid("Pressuremeter"));
+    TEST_ASSERT_FALSE(config_mqtt_device_name_is_valid("my meter"));
+    TEST_ASSERT_FALSE(config_mqtt_device_name_is_valid("my/meter"));
+    TEST_ASSERT_FALSE(config_mqtt_device_name_is_valid("my.meter"));
+    TEST_ASSERT_FALSE(config_mqtt_device_name_is_valid(NULL));
+    TEST_ASSERT_EQUAL_STRING("watermeter", config_mqtt_effective_name(NULL));
+}
+
+TEST_CASE("an invalid or overlong stored device name is cleared on decode", "[config_codec]")
+{
+    config_t decoded;
+    TEST_ASSERT_TRUE(config_decode_json("{\"mqtt\":{\"device_name\":\"Pressure Meter!\"}}", &decoded));
+    TEST_ASSERT_EQUAL_STRING("", decoded.mqtt.device_name);
+    TEST_ASSERT_EQUAL_STRING("watermeter", config_mqtt_effective_name(&decoded.mqtt));
+
+    TEST_ASSERT_TRUE(config_decode_json("{\"mqtt\":{\"device_name\":\"abcdefghijklmnopqrstuvwxy\"}}",
+                                        &decoded));
+    TEST_ASSERT_EQUAL_STRING("", decoded.mqtt.device_name);
+
+    // A valid name at the cap survives.
+    TEST_ASSERT_TRUE(config_decode_json("{\"mqtt\":{\"device_name\":\"abcdefghijklmnopqrstuvwx\"}}",
+                                        &decoded));
+    TEST_ASSERT_EQUAL_STRING("abcdefghijklmnopqrstuvwx", decoded.mqtt.device_name);
+
+    // Non-string values are ignored (default kept).
+    TEST_ASSERT_TRUE(config_decode_json("{\"mqtt\":{\"device_name\":42}}", &decoded));
+    TEST_ASSERT_EQUAL_STRING("", decoded.mqtt.device_name);
+}
+
 TEST_CASE("meter types map to Home Assistant metadata", "[config_codec]")
 {
     TEST_ASSERT_EQUAL_STRING("water", config_meter_device_class(CONFIG_METER_WATER));
