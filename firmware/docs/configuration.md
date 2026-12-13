@@ -72,10 +72,10 @@ and the reading windows (ROIs) together.
 }
 ```
 
-- `rotation` — degrees, clockwise, applied to the camera frame before
-  everything else. All coordinates are in this rotated view.
-- `mirror` — flips the rotated view left-right (mirrored/reflected
-  image).
+- `mirror` — flips the camera frame left-right (mirrored/reflected
+  image) before anything else.
+- `rotation` — degrees, clockwise, applied after the mirror. All
+  coordinates are in this mirrored and rotated view.
 - `rois` — up to 16, most significant position first. Any size from 4
   to 2048 px: each crop is rotated bilinearly and resized to
   its model's input with stb_image_resize2 (Mitchell down, Catmull-Rom

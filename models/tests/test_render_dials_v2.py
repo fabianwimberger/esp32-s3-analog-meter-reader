@@ -12,9 +12,12 @@ from common.data import percent_label
 from scripts.render_dials_v2 import (
     CANVAS_SIZE,
     STYLE_WEIGHTS,
+    NeedleSpec,
     _apply_homography_pt,
     _build_schedule,
     _clock_unit,
+    _draw_needle_mask,
+    _draw_pressure_gauge_face,
     build_camera_homography,
     render_one_dial,
     solve_prewarp_angle,
@@ -72,7 +75,7 @@ def test_v2_rendered_red_needle_pixel_angle_matches_label() -> None:
 
 
 def test_v2_all_styles_render_and_schedule_uniform() -> None:
-    """Every style renders cleanly and 50k schedule covers all 100 steps per style."""
+    """Every style renders cleanly and the 120k schedule covers all 100 steps per style."""
     rng = np.random.default_rng(101)
     needles_seen: set[str] = set()
     hubs_seen: set[str] = set()
@@ -90,12 +93,42 @@ def test_v2_all_styles_render_and_schedule_uniform() -> None:
     assert len(hubs_seen) >= 4
     assert "ticks_only" in scales_seen
 
-    jobs = _build_schedule(count=100000, seed=2026)
-    assert len(jobs) == 100000
-    assert len(STYLE_WEIGHTS) == 20
+    jobs = _build_schedule(count=120000, seed=2026)
+    assert len(jobs) == 120000
+    assert len(STYLE_WEIGHTS) == 21
     by_style: dict[str, list[int]] = {s: [0] * 100 for s, _ in STYLE_WEIGHTS}
     for _, st, style, _ in jobs:
         by_style[style][st] += 1
     for style, counts in by_style.items():
         assert min(counts) == max(counts), f"{style}: non-uniform step coverage {min(counts)}..{max(counts)}"
         assert min(counts) >= 30
+
+
+def test_long_tail_needle_tip_points_at_angle() -> None:
+    """The thin outer half of a long-tail needle carries the label, the thick tail opposes it."""
+    rng = np.random.default_rng(5)
+    c = CANVAS_SIZE / 2
+    yy, xx = np.mgrid[0:CANVAS_SIZE, 0:CANVAS_SIZE]
+    dist = np.hypot(xx - c, yy - c)
+    spec = NeedleSpec("long_tail", 110.0, 14.0, (20.0, 20.0, 20.0), 60.0, "rivet")
+    for deg in range(0, 360, 30):
+        mask, _ = _draw_needle_mask(c, c, float(deg), spec, rng)
+        for region, expected in ((dist > 80, deg), ((dist > 30) & (dist < 60), deg + 180)):
+            ux, uy = _clock_unit(float(expected))
+            side = region & ((xx - c) * ux + (yy - c) * uy > 0) & (mask > 128)
+            measured = math.degrees(math.atan2(xx[side].mean() - c, -(yy[side].mean() - c)))
+            assert _circ_err(measured, expected, 360.0) < 1.5
+
+
+def test_pressure_gauge_face_draws_filled_sectors() -> None:
+    """A good share of gauge faces has a coloured sector reaching in to the pivot."""
+    rng = np.random.default_rng(3)
+    c = CANVAS_SIZE // 2
+    filled = 0
+    for _ in range(60):
+        blank = np.full((CANVAS_SIZE, CANVAS_SIZE, 3), 230.0, dtype=np.float32)
+        face, kind = _draw_pressure_gauge_face(blank, c, c, 120.0, 90.0, False, rng)
+        assert kind == "partial_sweep"
+        near = np.asarray(face)[c - 18 : c + 18, c - 18 : c + 18]
+        filled += int(((near.max(axis=2) - near.min(axis=2)) > 40).mean() > 0.03)
+    assert 20 <= filled <= 50

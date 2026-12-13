@@ -30,13 +30,14 @@ img_affine_t image_view_to_frame(int frame_width, int frame_height, float rotati
     float frame_cx = (frame_width - 1) / 2.0f;
     float frame_cy = (frame_height - 1) / 2.0f;
 
-    // Mirror flips the view x before the rotation, i.e. u = -(x - view_cx):
-    // it negates the x row of the map and re-centers with +c*view_cx.
-    float a = mirror ? -c : c;
-    float d = mirror ? s : -s;
-    float cc = mirror ? frame_cx + c * view_cx - s * view_cy : frame_cx - (c * view_cx + s * view_cy);
-    float ff = mirror ? frame_cy - s * view_cx - c * view_cy : frame_cy - (-s * view_cx + c * view_cy);
-    return (img_affine_t){ .a = a, .b = s, .c = cc, .d = d, .e = c, .f = ff };
+    // The web UI mirrors the frame first and rotates the result. Going back
+    // from view to frame the flip comes last: it negates the frame x offset.
+    float m = mirror ? -1.0f : 1.0f;
+    float a = m * c;
+    float b = m * s;
+    float cc = frame_cx - (a * view_cx + b * view_cy);
+    float ff = frame_cy - (-s * view_cx + c * view_cy);
+    return (img_affine_t){ .a = a, .b = b, .c = cc, .d = -s, .e = c, .f = ff };
 }
 
 // Samples one output pixel; returns false (and writes `fill`) when the

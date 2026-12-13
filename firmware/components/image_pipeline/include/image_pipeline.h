@@ -34,8 +34,9 @@ typedef struct {
     float d, e, f;
 } img_affine_t;
 
-// The "view" is the camera frame rotated clockwise by rotation_deg about
-// its center, then (if mirror) flipped left-right; all setup coordinates
+// The "view" is the camera frame flipped left-right (if mirror), then
+// rotated clockwise by rotation_deg about its center, the same order as
+// the web UI's canvas; all setup coordinates
 // (ROIs, reference points) live in it. Width and height swap when the
 // rotation is closer to 90/270 than to 0/180. Returns the view -> frame map.
 img_affine_t image_view_to_frame(int frame_width, int frame_height, float rotation_deg, bool mirror,

@@ -51,6 +51,32 @@ TEST_CASE("mirror flips the view left-right without swapping dimensions", "[warp
     TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, view, 8);
 }
 
+TEST_CASE("mirror is applied before the rotation, as in the web UI", "[warp]")
+{
+    // 4x2 frame:  0 1 2 3   mirrored:  3 2 1 0
+    //             4 5 6 7              7 6 5 4
+    uint8_t frame[8] = { 0, 1, 2, 3, 4, 5, 6, 7 };
+    int vw, vh;
+    img_affine_t m = image_view_to_frame(4, 2, 90.0f, true, &vw, &vh);
+
+    uint8_t view[8];
+    TEST_ASSERT_EQUAL_INT(0, image_warp_bilinear(frame, 4, 2, 1, &m, 0, 0, vw, vh, 255, view));
+    uint8_t expected[8] = { 7, 3, 6, 2, 5, 1, 4, 0 };
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, view, 8);
+}
+
+TEST_CASE("a mirrored view turns clockwise for a positive angle", "[warp]")
+{
+    // Straight up from the center in the frame stays up when mirrored, so a
+    // clockwise turn moves it to the right in the view.
+    int vw, vh;
+    img_affine_t m = image_view_to_frame(1601, 1201, 3.0f, true, &vw, &vh);
+    float x = 800.0f + 400.0f * 0.0523360f; // sin 3 degrees
+    float y = 600.0f - 400.0f * 0.9986295f; // cos 3 degrees
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 800.0f, m.a * x + m.b * y + m.c);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 200.0f, m.d * x + m.e * y + m.f);
+}
+
 TEST_CASE("warp with an integer translation copies pixels exactly", "[warp]")
 {
     uint8_t src[5 * 5 * 3];
