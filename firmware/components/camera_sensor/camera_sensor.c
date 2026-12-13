@@ -90,7 +90,10 @@ static esp_err_t power_up(bool light)
     // the sensor to a centered window of exactly that size (jomjol's
     // recipe). The output equals the window, so no upscaling is needed and
     // the DMA stays matched to the framesize. 4:3 sizes only.
-    config_t cfg;
+    // Static: config_t grew with per-ROI scale points, and the boot-time
+    // probe below runs this on the 3.5KB main-task stack. Callers hold
+    // s_lock (or are single-threaded at boot), so sharing is safe.
+    static config_t cfg;
     config_store_load(&cfg);
     framesize_t frame_size = FRAMESIZE_UXGA;
     int win_w = 0; // 0 = no crop (full framesize, standard scaling)
