@@ -599,6 +599,24 @@ static esp_err_t rois_set_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
+    // Per-dial fractional decimals: analog only, 0-2. Validate the raw
+    // JSON here; the stored-config decode path clamps instead.
+    const cJSON *roi_item;
+    cJSON_ArrayForEach(roi_item, rois) {
+        const cJSON *d = cJSON_IsObject(roi_item) ? cJSON_GetObjectItemCaseSensitive(roi_item, "decimals") : NULL;
+        if (d != NULL) {
+            const cJSON *type = cJSON_GetObjectItemCaseSensitive(roi_item, "type");
+            bool analog = cJSON_IsString(type) && type->valuestring != NULL && strcmp(type->valuestring, "analog") == 0;
+            if (!analog || !cJSON_IsNumber(d) || d->valueint < 0 || d->valueint > 2 ||
+                (double)d->valueint != d->valuedouble) {
+                cJSON_Delete(json);
+                httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                    "decimals is analog-only and must be 0, 1 or 2");
+                return ESP_FAIL;
+            }
+        }
+    }
+
     config_roi_t parsed[CONFIG_MAX_ROIS];
     int count = config_rois_from_json(rois, parsed, CONFIG_MAX_ROIS);
     float rotation_deg = (float)rotation->valuedouble;

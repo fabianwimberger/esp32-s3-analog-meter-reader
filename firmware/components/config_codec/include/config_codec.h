@@ -11,7 +11,7 @@
 // (missing fields keep defaults, unknown ones are ignored), so a document
 // from an older schema still loads; a field this version cannot represent
 // simply comes back with its default.
-#define CONFIG_SCHEMA_VERSION 12
+#define CONFIG_SCHEMA_VERSION 13
 
 // Sentinel for a ROI whose place wasn't in the JSON; normalize derives it
 // from the old order + decimals scheme.
@@ -55,6 +55,12 @@ typedef struct {
     float min_value;
     float max_value;
     bool ccw;
+    // Analog only, 0 = off (default): fractional decimal places this dial
+    // itself contributes beyond its place. The highest-place analog ROI
+    // with decimals > 0 becomes the least significant reading position:
+    // ROIs below it are ignored, and the published precision gains this
+    // many places (see config_rois_precision).
+    int decimals;
 } config_roi_t;
 
 // What the meter measures: drives the Home Assistant device_class,
@@ -158,3 +164,12 @@ int config_rois_from_json(const cJSON *array, config_roi_t *out, int max);
 // after the point. False (and the ROIs untouched) when the places are not
 // a unique run of consecutive powers of ten.
 bool config_rois_normalize(config_roi_t *rois, int *count, int *decimals);
+
+// Effective (participating) ROI count for a read: rois are stored most
+// significant first, so this is the index just past the highest-place
+// analog ROI with decimals > 0, or the full count when none opts in.
+// ROIs at or below the cutoff are ignored entirely.
+int config_rois_effective_count(const config_roi_t *rois, int count);
+// Published decimal places: max(0, -place + decimals) of the cutoff dial
+// when one opts in, else the number of places below 1x (legacy behavior).
+int config_rois_precision(const config_roi_t *rois, int count);

@@ -650,6 +650,7 @@ async function saveRois() {
     if (r.type === 'analog') {
       c.min_angle = r.min_angle; c.max_angle = r.max_angle;
       c.min_value = r.min_value; c.max_value = r.max_value; c.ccw = r.ccw;
+      if (r.decimals > 0) c.decimals = r.decimals;
     }
     return c;
   });
@@ -988,7 +989,7 @@ canvas.addEventListener('pointerup', () => {
       Object.assign(placing.replace, box);
     } else {
       rois.push({ name: nextName('analog'), type: 'analog', place: placing.place, ...box,
-                  min_angle: 0, max_angle: 0, min_value: 0, max_value: 10, ccw: false,
+                  min_angle: 0, max_angle: 0, min_value: 0, max_value: 10, ccw: false, decimals: 0,
                   _calib: [null, null], _points: [] });
       selected = rois.length - 1;
     }
@@ -1358,6 +1359,28 @@ function renderDials() {
     ccw.append(dir);
     scale.append(ccw);
     card.append(scale);
+
+    // Optional fractional reading from this dial: makes it the least
+    // significant position (windows below it are ignored) and publishes
+    // that many decimal places beyond its own place value.
+    const decRow = document.createElement('div');
+    decRow.className = 'row';
+    const decLabel = document.createElement('label');
+    decLabel.append('decimal places');
+    const decSel = document.createElement('select');
+    decSel.innerHTML = '<option value="0">Integer (default)</option><option value="1">1 decimal</option>' +
+      '<option value="2">2 decimals</option>';
+    decSel.value = String(r.decimals || 0);
+    decSel.onchange = () => { r.decimals = Number(decSel.value); markDirty(); renderLists(); };
+    decLabel.append(decSel);
+    decRow.append(decLabel);
+    if (r.decimals > 0) {
+      const hint = document.createElement('span');
+      hint.className = 'hint';
+      hint.textContent = `Lowest reading position: windows below this dial are ignored; publishes ${Math.max(0, -r.place + r.decimals)} decimal place(s).`;
+      decRow.append(hint);
+    }
+    card.append(decRow);
 
     const details = document.createElement('details');
     const summary = document.createElement('summary');
@@ -1902,6 +1925,7 @@ $('zoom-reset').onclick = () => {
       r.place = (cfg.rois.length - 1 - i) - cfg.decimals;
     }
     if (r.type === 'analog') {
+      if (r.decimals === undefined || r.decimals === null) r.decimals = 0;
       r._calib = [null, null];
       r._points = [];
     }

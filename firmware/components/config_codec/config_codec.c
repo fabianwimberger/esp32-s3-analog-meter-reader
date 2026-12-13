@@ -169,6 +169,11 @@ cJSON *config_rois_to_json(const config_roi_t *rois, int count)
             cJSON_AddNumberToObject(obj, "min_value", round3(roi->min_value));
             cJSON_AddNumberToObject(obj, "max_value", round3(roi->max_value));
             cJSON_AddBoolToObject(obj, "ccw", roi->ccw);
+            if (roi->decimals > 0) {
+                // Omitted when 0 so unchanged configs encode byte-identical
+                // to pre-decimals firmware (upgrade/downgrade safe).
+                cJSON_AddNumberToObject(obj, "decimals", roi->decimals);
+            }
         }
         cJSON_AddItemToArray(array, obj);
     }
@@ -203,6 +208,11 @@ int config_rois_from_json(const cJSON *array, config_roi_t *out, int max)
         roi->min_value = get_float(obj, "min_value", 0.0f);
         roi->max_value = get_float(obj, "max_value", 10.0f);
         roi->ccw = get_bool(obj, "ccw", false);
+        roi->decimals = 0;
+        if (roi->type == CONFIG_ROI_ANALOG) {
+            int d = get_int(obj, "decimals", 0);
+            roi->decimals = d < 0 ? 0 : (d > 2 ? 2 : d);
+        }
     }
     return count;
 }
@@ -237,6 +247,15 @@ bool config_rois_normalize(config_roi_t *rois, int *count, int *decimals)
     }
     int after = 0;
     for (int i = 0; i < n; i++) {
+        if (work[i].type == CONFIG_ROI_ANALOG) {
+            if (work[i].decimals < 0) {
+                work[i].decimals = 0;
+            } else if (work[i].decimals > 2) {
+                work[i].decimals = 2;
+            }
+        } else {
+            work[i].decimals = 0;
+        }
         if (work[i].place < 0) {
             after++;
         }
@@ -244,6 +263,35 @@ bool config_rois_normalize(config_roi_t *rois, int *count, int *decimals)
     memcpy(rois, work, sizeof(work[0]) * (size_t)n);
     *decimals = after;
     return true;
+}
+
+int config_rois_effective_count(const config_roi_t *rois, int count)
+{
+    // ROIs are stored most significant first: the first analog ROI with
+    // decimals > 0 is the cutoff; everything below it is ignored.
+    for (int i = 0; i < count; i++) {
+        if (rois[i].type == CONFIG_ROI_ANALOG && rois[i].decimals > 0) {
+            return i + 1;
+        }
+    }
+    return count;
+}
+
+int config_rois_precision(const config_roi_t *rois, int count)
+{
+    for (int i = 0; i < count; i++) {
+        if (rois[i].type == CONFIG_ROI_ANALOG && rois[i].decimals > 0) {
+            int precision = -rois[i].place + rois[i].decimals;
+            return precision < 0 ? 0 : precision;
+        }
+    }
+    int precision = 0;
+    for (int i = 0; i < count; i++) {
+        if (rois[i].place < 0) {
+            precision++;
+        }
+    }
+    return precision;
 }
 
 size_t config_encode_json(const config_t *cfg, char *buf, size_t buf_len)

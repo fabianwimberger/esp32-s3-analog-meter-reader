@@ -485,6 +485,17 @@ static esp_err_t read_locked(const config_t *cfg, flow_result_t *out, flow_image
         return ESP_ERR_INVALID_STATE;
     }
 
+    // A dial that opts into fractional decimals is the least significant
+    // reading position: windows below it are ignored entirely.
+    int eff_count = config_rois_effective_count(cfg->rois, cfg->roi_count);
+    int cutoff = -1;
+    for (int i = 0; i < cfg->roi_count; i++) {
+        if (cfg->rois[i].type == CONFIG_ROI_ANALOG && cfg->rois[i].decimals > 0) {
+            cutoff = i;
+            break;
+        }
+    }
+
     int64_t started_us = esp_timer_get_time();
     uint8_t *rgb;
     int frame_width, frame_height;
@@ -499,7 +510,7 @@ static esp_err_t read_locked(const config_t *cfg, flow_result_t *out, flow_image
 
     meter_position_t positions[CONFIG_MAX_ROIS];
     out->confidence = 1.0f;
-    for (int i = 0; i < cfg->roi_count && err == ESP_OK; i++) {
+    for (int i = 0; i < eff_count && err == ESP_OK; i++) {
         err = read_roi(&cfg->rois[i], rgb, frame_width, frame_height, &map, &out->rois[i],
                        images ? &images->roi_jpeg[i] : NULL, images ? &images->roi_jpeg_len[i] : NULL);
         positions[i].continuous = cfg->rois[i].type == CONFIG_ROI_ANALOG;
@@ -514,22 +525,50 @@ static esp_err_t read_locked(const config_t *cfg, flow_result_t *out, flow_image
     if (err != ESP_OK) {
         return err;
     }
-    ESP_LOGI(TAG, "read: capture+decode %lld ms, %d windows %lld ms", (captured_us - started_us) / 1000,
-             cfg->roi_count, (esp_timer_get_time() - captured_us) / 1000);
+    ESP_LOGI(TAG, "read: capture+decode %lld ms, %d windows %lld ms", (captured_us - started_us) / 1000, eff_count,
+             (esp_timer_get_time() - captured_us) / 1000);
 
-    out->roi_count = cfg->roi_count;
+    out->roi_count = eff_count;
     if (images != NULL) {
-        images->roi_count = cfg->roi_count;
+        images->roi_count = eff_count;
     }
 
     // The reading as read, with a mid-roll "N" kept, for the status line.
     int rp = 0;
-    for (int i = 0; i < cfg->roi_count && rp < (int)sizeof(out->raw_text) - 2; i++) {
+    for (int i = 0; i < eff_count && rp < (int)sizeof(out->raw_text) - 2; i++) {
         if (cfg->rois[i].place < 0 && (i == 0 || cfg->rois[i - 1].place >= 0)) {
             out->raw_text[rp++] = '.';
         }
         float v = positions[i].value;
         out->raw_text[rp++] = isnan(v) ? 'N' : (char)('0' + (int)fmodf(floorf(fabsf(v)), 10.0f));
+        int digit_pos = rp - 1;
+        if (i == cutoff) {
+            // Opted-in dial: append its fractional digits (the '.' is
+            // already in when the dial sits below 1x).
+            int d = cfg->rois[i].decimals;
+            if (cfg->rois[i].place >= 0 && rp < (int)sizeof(out->raw_text) - 1) {
+                out->raw_text[rp++] = '.';
+            }
+            if (isnan(v)) {
+                for (int k = 0; k < d && rp < (int)sizeof(out->raw_text) - 1; k++) {
+                    out->raw_text[rp++] = 'N';
+                }
+            } else {
+                long scale = 1;
+                for (int k = 0; k < d; k++) {
+                    scale *= 10;
+                }
+                long frac = lround((double)(fabsf(v) - floorf(fabsf(v))) * (double)scale);
+                if (frac >= scale) {
+                    frac -= scale;
+                    out->raw_text[digit_pos] = (char)('0' + (out->raw_text[digit_pos] - '0' + 1) % 10);
+                }
+                for (long div = scale / 10; div >= 1 && rp < (int)sizeof(out->raw_text) - 1; div /= 10) {
+                    out->raw_text[rp++] = (char)('0' + (int)(frac / div));
+                    frac %= div;
+                }
+            }
+        }
     }
     out->raw_text[rp] = '\0';
 
@@ -538,7 +577,7 @@ static esp_err_t read_locked(const config_t *cfg, flow_result_t *out, flow_image
     // is continuous, and a stale fraction would be a guess.
     out->n_filled = false;
     if (cfg->postprocess.use_previous && s_pp.valid) {
-        for (int i = 0; i < cfg->roi_count; i++) {
+        for (int i = 0; i < eff_count; i++) {
             if (!positions[i].continuous && isnan(positions[i].value)) {
                 positions[i].value = (float)meter_postprocess_digit_at(s_pp.value, cfg->rois[i].place);
                 out->n_filled = true;
@@ -546,15 +585,9 @@ static esp_err_t read_locked(const config_t *cfg, flow_result_t *out, flow_image
         }
     }
 
-    out->value_valid = meter_compose(positions, cfg->roi_count, &out->value);
+    out->value_valid = meter_compose(positions, eff_count, &out->value);
     out->raw_value = out->value;
-    int decimals = 0;
-    for (int i = 0; i < cfg->roi_count; i++) {
-        if (cfg->rois[i].place < 0) {
-            decimals++;
-        }
-    }
-    out->precision = decimals < 0 ? 0 : decimals;
+    out->precision = config_rois_precision(cfg->rois, cfg->roi_count);
     out->postprocess_status = METER_PP_ACCEPTED;
     out->reading_accepted = out->value_valid;
     bool pp_enabled = cfg->postprocess.use_previous || cfg->postprocess.check_digit_increase;
@@ -571,7 +604,7 @@ static esp_err_t read_locked(const config_t *cfg, flow_result_t *out, flow_image
         time_t now = time(NULL);
         out->postprocess_status = meter_postprocess_apply(&pp, &s_pp, out->value,
                                                           now > 0 ? (int64_t)now : 0,
-                                                          positions[cfg->roi_count - 1].continuous, &out->value,
+                                                          positions[eff_count - 1].continuous, &out->value,
                                                           &out->rollover_adjusted);
         out->reading_accepted = meter_postprocess_status_accepted(out->postprocess_status);
         if (out->reading_accepted && s_pp.value != before) {

@@ -199,6 +199,79 @@ TEST_CASE("round-trips digit and analog ROIs, rotation and decimals", "[config_c
     TEST_ASSERT_TRUE(decoded.rois[1].ccw);
 }
 
+TEST_CASE("analog dial decimals round-trip; omitted when off", "[config_codec]")
+{
+    config_t cfg;
+    config_set_defaults(&cfg);
+    cfg.roi_count = 1;
+    cfg.rois[0] = (config_roi_t){ .name = "ana1", .type = CONFIG_ROI_ANALOG, .place = 0,
+                                  .rect = { 10, 20, 80, 80 }, .min_value = 0, .max_value = 4, .decimals = 2 };
+
+    char buf[1024];
+    TEST_ASSERT_GREATER_THAN(0, config_encode_json(&cfg, buf, sizeof(buf)));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"decimals\":2"));
+
+    config_t decoded;
+    TEST_ASSERT_TRUE(config_decode_json(buf, &decoded));
+    TEST_ASSERT_EQUAL_INT(2, decoded.rois[0].decimals);
+
+    // Default off encodes without the per-ROI key (pre-decimals shape).
+    decoded.rois[0].decimals = 0;
+    char *rois_json = cJSON_PrintUnformatted(config_rois_to_json(decoded.rois, decoded.roi_count));
+    TEST_ASSERT_NOT_NULL(rois_json);
+    TEST_ASSERT_NULL(strstr(rois_json, "\"decimals\""));
+    cJSON_free(rois_json);
+}
+
+TEST_CASE("dial decimals decode defaults to off and clamps", "[config_codec]")
+{
+    config_t decoded;
+    // v12 watermeter shape: no per-ROI decimals anywhere.
+    TEST_ASSERT_TRUE(config_decode_json(
+        "{\"schema_version\":12,\"decimals\":1,\"rois\":["
+        "{\"name\":\"dig1\",\"type\":\"digit\",\"place\":0,\"x\":0,\"y\":0,\"w\":10,\"h\":10},"
+        "{\"name\":\"ana1\",\"type\":\"analog\",\"place\":-1,\"x\":0,\"y\":0,\"w\":10,\"h\":10}]}",
+        &decoded));
+    TEST_ASSERT_EQUAL_INT(0, decoded.rois[0].decimals);
+    TEST_ASSERT_EQUAL_INT(0, decoded.rois[1].decimals);
+    TEST_ASSERT_EQUAL_INT(2, config_rois_effective_count(decoded.rois, decoded.roi_count));
+    TEST_ASSERT_EQUAL_INT(1, config_rois_precision(decoded.rois, decoded.roi_count));
+
+    // Digit decimals are forced off; analog values clamp to 0..2.
+    TEST_ASSERT_TRUE(config_decode_json(
+        "{\"rois\":["
+        "{\"name\":\"dig1\",\"type\":\"digit\",\"place\":0,\"decimals\":2,\"x\":0,\"y\":0,\"w\":10,\"h\":10},"
+        "{\"name\":\"ana1\",\"type\":\"analog\",\"place\":-1,\"decimals\":9,\"x\":0,\"y\":0,\"w\":10,\"h\":10}]}",
+        &decoded));
+    TEST_ASSERT_EQUAL_INT(0, decoded.rois[0].decimals);
+    TEST_ASSERT_EQUAL_INT(2, decoded.rois[1].decimals);
+}
+
+TEST_CASE("effective count and precision follow the highest opted-in dial", "[config_codec]")
+{
+    config_roi_t single[1] = { { .type = CONFIG_ROI_ANALOG, .place = 0, .decimals = 2 } };
+    TEST_ASSERT_EQUAL_INT(1, config_rois_effective_count(single, 1));
+    TEST_ASSERT_EQUAL_INT(2, config_rois_precision(single, 1));
+
+    config_roi_t mixed[3] = { { .type = CONFIG_ROI_DIGIT, .place = 1 },
+                              { .type = CONFIG_ROI_ANALOG, .place = 0, .decimals = 2 },
+                              { .type = CONFIG_ROI_ANALOG, .place = -1, .decimals = 0 } };
+    TEST_ASSERT_EQUAL_INT(2, config_rois_effective_count(mixed, 3));
+    TEST_ASSERT_EQUAL_INT(2, config_rois_precision(mixed, 3));
+
+    config_roi_t sub[1] = { { .type = CONFIG_ROI_ANALOG, .place = -1, .decimals = 2 } };
+    TEST_ASSERT_EQUAL_INT(3, config_rois_precision(sub, 1));
+
+    config_roi_t tens[1] = { { .type = CONFIG_ROI_ANALOG, .place = 1, .decimals = 1 } };
+    TEST_ASSERT_EQUAL_INT(0, config_rois_precision(tens, 1));
+
+    config_roi_t legacy[3] = { { .type = CONFIG_ROI_DIGIT, .place = 0 },
+                               { .type = CONFIG_ROI_ANALOG, .place = -1 },
+                               { .type = CONFIG_ROI_ANALOG, .place = -2 } };
+    TEST_ASSERT_EQUAL_INT(3, config_rois_effective_count(legacy, 3));
+    TEST_ASSERT_EQUAL_INT(2, config_rois_precision(legacy, 3));
+}
+
 TEST_CASE("a v10 config migrates places from its order and decimals", "[config_codec]")
 {
     config_t decoded;
