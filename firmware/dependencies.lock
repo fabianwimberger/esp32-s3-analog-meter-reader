@@ -77,7 +77,7 @@ dependencies:
     - esp32h4
     version: 1.0.2
   espressif/mqtt:
-    component_hash: fb18bc3b65aa8c94693a9811ffc322cca8a65d92d5ec84983d3e385080e3969c
+    component_hash: ffe3c2866ca7c7db72b93ce6103026036ad21f6fa6efe03ae68d054f2cc4e18d
     dependencies:
     - name: idf
       require: private
@@ -85,7 +85,7 @@ dependencies:
     source:
       registry_url: https://components.espressif.com/
       type: service
-    version: 1.1.0
+    version: 1.2.0
   idf:
     source:
       type: idf
@@ -97,6 +97,6 @@ direct_dependencies:
 - espressif/esp32-camera
 - espressif/esp_new_jpeg
 - espressif/mqtt
-manifest_hash: 20c6b852b94de156de23b0c39e19d14ac3e4daf40fb822e39ae26bcaa4283d76
+manifest_hash: 525e424b1bb582f6976f253fd93334402d93b10c0c8f3135fb92945845abb8d3
 target: esp32s3
 version: 3.0.0

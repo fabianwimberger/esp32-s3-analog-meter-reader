@@ -366,6 +366,19 @@ static void cache_last_frame(const uint8_t *jpeg, size_t len)
     heap_caps_free(old);
 }
 
+static void drop_last_frame(void)
+{
+    if (s_status_lock == NULL) {
+        return;
+    }
+    xSemaphoreTake(s_status_lock, portMAX_DELAY);
+    heap_caps_free(s_last_frame);
+    s_last_frame = NULL;
+    s_last_frame_len = 0;
+    s_last_frame_cap = 0;
+    xSemaphoreGive(s_status_lock);
+}
+
 // Captures a frame decoded to RGB888 (shared buffer, do not free), optionally
 // keeping a copy of the JPEG exactly as captured.
 static esp_err_t capture_rgb(uint8_t **out_rgb, int *out_width, int *out_height, uint8_t **jpeg_copy,
@@ -397,7 +410,7 @@ static esp_err_t capture_rgb(uint8_t **out_rgb, int *out_width, int *out_height,
         int height = fb->height;
         uint8_t *rgb = NULL;
         bool decoded = decode_jpeg(fb->buf, fb->len, &rgb);
-        if (decoded) {
+        if (decoded && jpeg_copy == NULL) {
             cache_last_frame(fb->buf, fb->len);
         }
         camera_sensor_release(fb);
@@ -450,10 +463,11 @@ static img_affine_t view_map(const config_t *cfg, int frame_width, int frame_hei
                                &view_height);
 }
 
-// Crop (rotated/aligned, native size) -> resize to the model input ->
-// classify. Hands out the native crop as JPEG when jpeg is non-NULL.
+// Streaming warp+resize into the model input, then classify. The native
+// crop for TFTP is materialized separately after classification so a
+// tight PSRAM budget can never fail the reading itself.
 static esp_err_t read_roi(const config_roi_t *roi, const uint8_t *rgb, int frame_width, int frame_height,
-                          const img_affine_t *map, flow_roi_result_t *res, uint8_t **jpeg, size_t *jpeg_len)
+                          const img_affine_t *map, flow_roi_result_t *res)
 {
     model_slot_t *model = model_for(roi);
     if (model->classifier == NULL || model->stale) {
@@ -469,51 +483,17 @@ static esp_err_t read_roi(const config_roi_t *roi, const uint8_t *rgb, int frame
         return ESP_ERR_NO_MEM;
     }
 
-    esp_err_t err = ESP_OK;
-    if (jpeg != NULL) {
-        // TFTP keeps the native-size crop: materialize it. This is the
-        // only remaining large allocation on the read path, and only
-        // when images were requested.
-        int w = roi->rect.width;
-        int h = roi->rect.height;
-        uint8_t *crop = heap_caps_malloc((size_t)w * h * 3, MALLOC_CAP_SPIRAM);
-        if (crop == NULL) {
-            ESP_LOGE(TAG, "no PSRAM for the %dx%d %s crop (%u free)", w, h, roi->name,
-                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-            free(input);
-            return ESP_ERR_NO_MEM;
-        }
-        if (image_warp_bilinear(rgb, frame_width, frame_height, 3, map, roi->rect.x, roi->rect.y, w, h, 255,
-                                crop) > 0) {
-            ESP_LOGE(TAG, "ROI %s leaves the frame", roi->name);
-            heap_caps_free(crop);
-            free(input);
-            return ESP_ERR_INVALID_SIZE;
-        }
-        if (!encode_jpeg(crop, w, h, jpeg, jpeg_len)) {
-            ESP_LOGW(TAG, "ROI %s JPEG encode failed -- read valid, no crop image", roi->name);
-        }
-        err = image_resize(crop, w, h, input, mw, mh, 3) ? ESP_OK : ESP_ERR_NO_MEM;
-        heap_caps_free(crop);
-        if (err != ESP_OK) {
-            ESP_LOGE(TAG, "no memory to resize the %s crop to %dx%d", roi->name, mw, mh);
-            free(input);
-            return err;
-        }
-    } else {
-        // Streaming warp+resize: no native crop next to the retained frame.
-        bool outside = false;
-        if (!image_warp_resize(rgb, frame_width, frame_height, 3, map, roi->rect.x, roi->rect.y, roi->rect.width,
-                               roi->rect.height, 255, input, mw, mh, &outside)) {
-            ESP_LOGE(TAG, "no memory to warp-resize the %s crop", roi->name);
-            free(input);
-            return ESP_ERR_NO_MEM;
-        }
-        if (outside) {
-            ESP_LOGE(TAG, "ROI %s leaves the frame", roi->name);
-            free(input);
-            return ESP_ERR_INVALID_SIZE;
-        }
+    bool outside = false;
+    if (!image_warp_resize(rgb, frame_width, frame_height, 3, map, roi->rect.x, roi->rect.y, roi->rect.width,
+                           roi->rect.height, 255, input, mw, mh, &outside)) {
+        ESP_LOGE(TAG, "no memory to warp-resize the %s crop", roi->name);
+        free(input);
+        return ESP_ERR_NO_MEM;
+    }
+    if (outside) {
+        ESP_LOGE(TAG, "ROI %s leaves the frame", roi->name);
+        free(input);
+        return ESP_ERR_INVALID_SIZE;
     }
     if (mc == 1) {
         // RGB -> gray in place: each gray byte lands at or before the
@@ -522,7 +502,7 @@ static esp_err_t read_roi(const config_roi_t *roi, const uint8_t *rgb, int frame
     }
 
     classifier_result_t result;
-    err = classifier_run(model->classifier, input, &result);
+    esp_err_t err = classifier_run(model->classifier, input, &result);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "inference failed for %s (%s)", roi->name, esp_err_to_name(err));
     }
@@ -573,6 +553,12 @@ static esp_err_t read_locked(const config_t *cfg, flow_result_t *out, flow_image
     int64_t started_us = esp_timer_get_time();
     uint8_t *rgb;
     int frame_width, frame_height;
+    if (images != NULL) {
+        // TFTP reads need room for native crops while the decoded frame is
+        // alive; drop the cached Overview JPEG first and refresh it from
+        // the full-frame copy after the crops are encoded.
+        drop_last_frame();
+    }
     esp_err_t err = capture_rgb(&rgb, &frame_width, &frame_height, images ? &images->full_jpeg : NULL,
                                 images ? &images->full_jpeg_len : NULL);
     if (err != ESP_OK) {
@@ -583,10 +569,32 @@ static esp_err_t read_locked(const config_t *cfg, flow_result_t *out, flow_image
     img_affine_t map = view_map(cfg, frame_width, frame_height);
 
     meter_position_t positions[CONFIG_MAX_ROIS];
+    uint8_t *crops[CONFIG_MAX_ROIS] = { 0 };
+    int crop_width[CONFIG_MAX_ROIS] = { 0 };
+    int crop_height[CONFIG_MAX_ROIS] = { 0 };
     out->confidence = 1.0f;
     for (int i = 0; i < eff_count && err == ESP_OK; i++) {
-        err = read_roi(&cfg->rois[i], rgb, frame_width, frame_height, &map, &out->rois[i],
-                       images ? &images->roi_jpeg[i] : NULL, images ? &images->roi_jpeg_len[i] : NULL);
+        err = read_roi(&cfg->rois[i], rgb, frame_width, frame_height, &map, &out->rois[i]);
+        if (err == ESP_OK && images != NULL) {
+            // Native-size crop for TFTP: extract while the decoded frame is
+            // alive, but encode only after freeing the frame below.
+            const config_roi_t *roi = &cfg->rois[i];
+            int w = roi->rect.width;
+            int h = roi->rect.height;
+            uint8_t *crop = heap_caps_malloc((size_t)w * h * 3, MALLOC_CAP_SPIRAM);
+            if (crop == NULL) {
+                ESP_LOGW(TAG, "no PSRAM for the %dx%d %s crop -- read valid, no crop image", w, h, roi->name);
+            } else if (image_warp_bilinear(rgb, frame_width, frame_height, 3, &map, roi->rect.x, roi->rect.y, w,
+                                           h, 255, crop) > 0) {
+                ESP_LOGE(TAG, "ROI %s leaves the frame", roi->name);
+                heap_caps_free(crop);
+                err = ESP_ERR_INVALID_SIZE;
+            } else {
+                crops[i] = crop;
+                crop_width[i] = w;
+                crop_height[i] = h;
+            }
+        }
         positions[i].continuous = cfg->rois[i].type == CONFIG_ROI_ANALOG;
         positions[i].value = out->rois[i].value;
         positions[i].place = cfg->rois[i].place;
@@ -597,7 +605,32 @@ static esp_err_t read_locked(const config_t *cfg, flow_result_t *out, flow_image
         vTaskDelay(1);
     }
     if (err != ESP_OK) {
+        for (int i = 0; i < eff_count; i++) {
+            heap_caps_free(crops[i]);
+        }
+        if (images != NULL && images->full_jpeg != NULL) {
+            cache_last_frame(images->full_jpeg, images->full_jpeg_len);
+        }
         return err;
+    }
+    if (images != NULL) {
+        // All classification and crop extraction is done. Drop the large
+        // decoded frame before JPEG encoding so a big native crop (e.g. a
+        // 690x690 dial from a 1600x1200 frame) still encodes in PSRAM.
+        heap_caps_free(s_frame);
+        s_frame = NULL;
+        s_frame_bytes = 0;
+        for (int i = 0; i < eff_count; i++) {
+            if (crops[i] == NULL) {
+                continue;
+            }
+            if (!encode_jpeg(crops[i], crop_width[i], crop_height[i], &images->roi_jpeg[i],
+                             &images->roi_jpeg_len[i])) {
+                ESP_LOGW(TAG, "ROI %s JPEG encode failed -- read valid, no crop image", cfg->rois[i].name);
+            }
+            heap_caps_free(crops[i]);
+        }
+        cache_last_frame(images->full_jpeg, images->full_jpeg_len);
     }
     ESP_LOGI(TAG, "read: capture+decode %lld ms, %d windows %lld ms", (captured_us - started_us) / 1000, eff_count,
              (esp_timer_get_time() - captured_us) / 1000);
@@ -787,7 +820,7 @@ esp_err_t flow_controller_roi_read(int index, float *out_angle, float *out_confi
         const config_roi_t *roi = &s_cfg.rois[index];
         img_affine_t map = view_map(&s_cfg, frame_width, frame_height);
         flow_roi_result_t res;
-        err = read_roi(roi, rgb, frame_width, frame_height, &map, &res, NULL, NULL);
+        err = read_roi(roi, rgb, frame_width, frame_height, &map, &res);
         if (err == ESP_OK) {
             *out_angle = res.raw;
             *out_confidence = res.confidence;
