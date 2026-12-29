@@ -1,3 +1,7 @@
+---
+icon: lucide/download
+---
+
 # Getting Started
 
 !!! tip "Don't want to install ESP-IDF?"

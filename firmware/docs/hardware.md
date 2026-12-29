@@ -1,3 +1,7 @@
+---
+icon: lucide/cpu
+---
+
 # Hardware
 
 ## Reference board: Seeed XIAO ESP32-S3 Sense

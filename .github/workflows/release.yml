@@ -83,8 +83,8 @@ jobs:
         with:
           python-version: '3.12'
 
-      - run: pip install mkdocs-material==9.7.7 mkdocs==1.6.1
-      - run: mkdocs build --strict -f firmware/mkdocs.yml -d ../site
+      - run: pip install zensical==0.1.8
+      - run: zensical build --clean --strict
 
       - uses: actions/download-artifact@v8
         with:
