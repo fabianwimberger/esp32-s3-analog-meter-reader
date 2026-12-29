@@ -1,0 +1,72 @@
+[project]
+site_url = "https://fabianwimberger.github.io/esp32-s3-analog-meter-reader/"
+site_name = "esp32-s3-analog-meter-reader"
+site_description = "Reads analog and digital utility meters on-device with an ESP32-S3 camera and small CNNs."
+repo_url = "https://github.com/fabianwimberger/esp32-s3-analog-meter-reader"
+repo_name = "fabianwimberger/esp32-s3-analog-meter-reader"
+edit_uri = "edit/main/firmware/docs/"
+docs_dir = "firmware/docs"
+site_dir = "site"
+
+nav = [
+  { "Home" = "index.md" },
+  { "Getting Started" = "getting-started.md" },
+  { "Hardware" = "hardware.md" },
+  { "Configuration" = "configuration.md" },
+  { "Architecture" = "architecture.md" },
+  { "Troubleshooting" = "troubleshooting.md" },
+]
+
+[project.theme]
+language = "en"
+features = [
+  "content.action.edit",
+  "content.action.view",
+  "content.code.copy",
+  "content.code.select",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.instant",
+  "navigation.instant.prefetch",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+  "toc.follow",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "teal"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "teal"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/fabianwimberger/esp32-s3-analog-meter-reader"
+
+[project.markdown_extensions]
+admonition = {}
+toc.permalink = true
+pymdownx.emoji.emoji_generator = "zensical.extensions.emoji.to_svg"
+pymdownx.emoji.emoji_index = "zensical.extensions.emoji.twemoji"
+pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.line_spans = "__span"
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]

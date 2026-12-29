@@ -3,6 +3,8 @@
 [![CI](https://github.com/fabianwimberger/esp32-s3-analog-meter-reader/actions/workflows/build.yml/badge.svg)](https://github.com/fabianwimberger/esp32-s3-analog-meter-reader/actions/workflows/build.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
+**Documentation:** [https://fabianwimberger.github.io/esp32-s3-analog-meter-reader/](https://fabianwimberger.github.io/esp32-s3-analog-meter-reader/) — built with Zensical from [`firmware/docs/`](firmware/docs/) and deployed to GitHub Pages from `main`.
+
 ![Overview page showing a live water meter reading with 5 digit wheels and 4 analog dials](firmware/docs/images/overview.png)
 
 On-device analog and digital utility meter reader for the ESP32-S3, using small int8 CNNs trained on procedurally generated meter data and publishing straight to MQTT and Home Assistant.
@@ -82,7 +84,7 @@ OV3660 Camera -> Rotate/Mirror -> Crop & Resize (stb) -> TFLite Micro (int8) -> 
 
 | Directory | Contents |
 | --- | --- |
-| [`firmware/`](firmware/) | ESP-IDF firmware, embedded web UI, host unit tests, and MkDocs guides |
+| [`firmware/`](firmware/) | ESP-IDF firmware, embedded web UI, host unit tests, and Zensical documentation |
 | [`models/`](models/) | Procedural digit/dial renderers, PyTorch training and int8 TFLite export, shipped `.tflite` models |
 
 ## Configuration

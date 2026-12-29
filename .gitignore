@@ -6,3 +6,7 @@
 # dataset views and collected crops: local, large, reproducible
 datasets/**
 !datasets/README.md
+
+# Zensical build output (firmware/docs/ is the source, this is generated)
+/site/
+/.cache/

@@ -1,3 +1,7 @@
+---
+icon: lucide/sliders-horizontal
+---
+
 # Configuration
 
 All runtime configuration is stored as JSON in NVS (see
