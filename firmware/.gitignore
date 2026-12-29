@@ -14,6 +14,4 @@ meter-dataset.json
 # Build-time gzip output of components/web_ui/html/*.html (see gzip_pages.py)
 components/web_ui/html/*.gz
 
-# MkDocs build output (docs/ is the source, this is generated)
-/site/
 __pycache__/

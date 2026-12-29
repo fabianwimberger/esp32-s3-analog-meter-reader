@@ -1,3 +1,7 @@
+---
+icon: lucide/workflow
+---
+
 # Architecture
 
 A tour of how the pieces fit together. For the component-by-component

@@ -1,3 +1,7 @@
+---
+icon: lucide/house
+---
+
 # esp32-s3-meter
 
 Reads analog and digital utility meters on-device with an ESP32-S3
