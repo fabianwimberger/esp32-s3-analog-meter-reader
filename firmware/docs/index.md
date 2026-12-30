@@ -76,9 +76,13 @@ You need a [Seeed XIAO ESP32-S3 Sense](https://www.seeedstudio.com/XIAO-ESP32S3-
 
     ![The setup wizard marking five digit wheels and four dials on the live view](images/setup-digits.webp)
 
+=== "Pressure gauge"
+
+    ![The Overview page of a pressure gauge: a green box around the dial and the value 2.26](images/pressure-gauge.webp)
+
 === "MQTT"
 
     ![The Connect page with MQTT enabled and TFTP upload off](images/connect-mqtt.webp)
 
-<p class="fine">The pictures show an example meter image.</p>
+<p class="fine">The water meter pictures show an example image. The pressure gauge is a real one.</p>
 <p class="fine">The meter holder is a printable part: <a href="https://3d.fabianwimberger.at/analog-meter-holder/">analog meter holder</a>.</p>
