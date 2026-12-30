@@ -4,7 +4,9 @@ icon: lucide/cpu
 
 # Hardware
 
-## Reference board: Seeed XIAO ESP32-S3 Sense
+## Reference board
+
+The [Seeed XIAO ESP32-S3 Sense](https://www.seeedstudio.com/XIAO-ESP32S3-Sense-p-5639.html):
 
 - ESP32-S3R8: dual-core Xtensa LX7 @ 240MHz, 8MB Octal-SPI PSRAM, 8MB flash
 - Camera: **OV3660 only.** Seeed has shipped the Sense with an OV2640
@@ -22,7 +24,7 @@ fix, from the AI-on-the-edge-device community, is to carefully break the
 lens barrel's retaining glue and rotate it to refocus to roughly 10cm.
 
 To check which sensor a board has before installing it, flash it and
-open `GET /info`: `sensor` reads `OV3660`, or `unknown` for an
+open [`GET /info`](api.md#get-info): `sensor` reads `OV3660`, or `unknown` for an
 unsupported one.
 
 The camera is powered only while needed — for a reading (about 4s of
@@ -84,11 +86,10 @@ Size the resistor for the LED's current, e.g. (5V − 3.1V) / 20mA ≈
 ## Optional: PCF8563 real-time clock
 
 Wire a PCF8563 breakout to the external I2C bus (GPIO5 = SDA, GPIO6 =
-SCL, plus 3.3V and GND). The firmware probes for it at boot; if present,
-it seeds system time immediately on boot (useful before SNTP has
-responded, or if it never can — e.g. a basement install with WiFi but no
-route to the internet) and gets corrected from SNTP once that succeeds.
-Entirely optional — nothing else depends on it being present.
+SCL, plus 3.3V and GND). The firmware probes for it once WiFi is connected. If present, it sets the
+system time right away, which helps before SNTP has answered or when it never
+can, for example in a basement with WiFi but no internet. SNTP corrects the
+clock once it succeeds.
 
 ## GPIO budget
 
