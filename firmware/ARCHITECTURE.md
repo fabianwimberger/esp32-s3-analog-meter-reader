@@ -137,7 +137,7 @@ reentrant, and `/classify` can overlap the periodic read).
 ## Config, provisioning and the web UI
 
 Device state is one `config_t` (`config_codec`, pure C + cJSON,
-host-tested; schema v12: rotation, mirror, zoom, per-window place and
+host-tested; schema v13: rotation, mirror, zoom, per-window place and
 analog scale, up to 16 ROIs), persisted as JSON in an NVS blob
 (`config_store`).
 The composer takes each window's place directly, so the stored places
@@ -300,8 +300,8 @@ then gets a PSRAM arena of that size: with the 64KB data cache, SRAM
 arenas measured no faster, and internal RAM is what WiFi and the HTTP
 server run short of. Model weights stay in flash (the mmapped model
 partition); frames and crops live in PSRAM. Allocation
-failure is a reported error path, not a crash. The httpd and read tasks
-run on 8KB stacks: the read pipeline plus TFTP's packet buffers overflow
+failure is a reported error path, not a crash. The httpd task runs on a 16KB stack and the read
+task on 8KB: the read pipeline plus TFTP's packet buffers overflow
 the 4KB defaults.
 
 ## Performance

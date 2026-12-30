@@ -2,129 +2,101 @@
 icon: lucide/download
 ---
 
-# Getting Started
+# Installation
 
-!!! tip "Don't want to install ESP-IDF?"
-    The [browser-based web installer](install/index.html) flashes the latest
-    release straight from Chrome or Edge over USB and then asks for
-    your WiFi — skip to [step 4](#4-point-the-camera-and-mark-what-to-read)
-    once it's done.
+You need a Seeed XIAO ESP32-S3 Sense with the OV3660 camera, a USB cable and a WiFi network. [Hardware](hardware.md) covers the lens, the LEDs and the holder.
 
-## 1. Install the toolchain
+## 1. Flash the firmware
 
-This project builds with native ESP-IDF (`idf.py`), not PlatformIO or
-Arduino:
+=== "Web installer"
 
-```bash
-git clone -b v6.1.1 --recursive https://github.com/espressif/esp-idf.git ~/esp/esp-idf
-~/esp/esp-idf/install.sh esp32s3
-. ~/esp/esp-idf/export.sh
-```
+    Connect the board over USB and open the installer in Chrome or Edge on a desktop. It flashes the latest release and then asks for your WiFi, so continue with [step 3](#3-upload-the-models).
 
-You'll need to re-run the `export.sh` line in every new shell before
-using `idf.py` (or add it to your shell profile).
+    [Open the web installer](install/index.html){ .md-button .md-button--primary }
 
-## 2. Build and flash
+=== "Build from source"
 
-```bash
-git clone https://github.com/fabianwimberger/esp32-s3-analog-meter-reader.git
-cd esp32-s3-analog-meter-reader/firmware
-idf.py set-target esp32s3
-idf.py build
-idf.py -p /dev/ttyACM0 flash monitor   # adjust the port for your OS
-```
+    The project builds with native ESP-IDF (`idf.py`), not PlatformIO or Arduino.
 
-The default board is the Seeed XIAO ESP32-S3 Sense
-(`-DBOARD=xiao_s3_sense`, already the default). See
-[Hardware](hardware.md) for wiring notes and optional add-ons.
+    ```bash
+    git clone -b v6.1.1 --recursive https://github.com/espressif/esp-idf.git ~/esp/esp-idf
+    ~/esp/esp-idf/install.sh esp32s3
+    . ~/esp/esp-idf/export.sh # (1)!
 
-After this first serial flash, firmware updates go over the network
-(see [Configuration](configuration.md#firmware-update-ota)).
+    git clone https://github.com/fabianwimberger/esp32-s3-analog-meter-reader.git
+    cd esp32-s3-analog-meter-reader/firmware
+    idf.py set-target esp32s3
+    idf.py build # (2)!
+    idf.py -p /dev/ttyACM0 flash monitor # (3)!
+    ```
 
-## 3. First-boot WiFi setup
+    1.  Run this line again in every new shell before using `idf.py`, or add it to your shell profile.
+    2.  The default board is `xiao_s3_sense`. Select another one with `-DBOARD=<name>`.
+    3.  Adjust the port for your system.
 
-With the board still on USB, the quickest way is:
+After this first flash, updates go [over the network](configuration.md#firmware-update-ota).
 
-```bash
-python tools/provision.py --port /dev/ttyACM0
-```
+## 2. Set up WiFi
 
-It needs pyserial, which the ESP-IDF environment from step 1 has. It
-lists the networks the device sees, asks for the password without
-echoing it, and prints the device's address once it has joined. The
-credentials are tested before they are saved.
+The web installer does this for you. After a build from source, use one of these:
 
-Without a computer at hand, the device also opens an open WiFi access
-point named `esp32-s3-meter-<last 4 hex digits of its MAC>` whenever no
-WiFi is configured. Connect to it and visit `http://192.168.4.1/`.
-You'll be asked for:
+=== "Over USB"
 
-- Your WiFi network (pick it from the list) and its password
-- Optionally an **admin password** (8-63 characters). Leave it empty
-  and the web UI stays open to anyone on your network; set it and every
-  page and API endpoint requires HTTP Basic Auth (`admin`). You can turn
-  it on or off later from the Connect page's Security form.
+    ```bash
+    python tools/provision.py --port /dev/ttyACM0
+    ```
 
-Submitting the form saves your settings and restarts the device, which
-then joins your WiFi network.
+    It needs pyserial, which the ESP-IDF environment has. It lists the networks the device sees, asks for the password without showing it and prints the device's address. The password is tested before it is saved.
 
-## 4. Point the camera and mark what to read
+=== "Access point"
 
-Once connected, visit `http://<device-ip>/` (username `admin` and the
-password you set, if you set one). The page is a setup wizard over a
-full-width live view (the camera wakes with the LEDs on, 3 fps):
+    With no WiFi saved, the device opens an open access point named `esp32-s3-meter-<last 4 hex digits of its MAC>`. Connect to it and visit `http://192.168.4.1/`.
 
-1. **Aim & rotate** — toggle the LEDs to judge glare, switch the grid on,
-   then rotate and/or **mirror** until the meter reads the right way round.
-   Raise **Sensor zoom** so only the digit wheels and dials fill the frame
-   (`2×` works well on typical water meters — it crops the sensor natively
-   with no upscaling, giving sharper crops and faster decodes; re-mark the
-   windows if you change zoom later). *Next* saves it.
-2. **Digits** — one window per digit wheel: pick its factor (place
-   value, 1000× down to 0.1×; they must be consecutive), *Add digit*,
-   drag a box around that wheel, fine-tune with the − / + buttons. The
-   windows order themselves by factor and the decimal point follows.
+    - Pick your WiFi network and enter its password.
+    - Optionally set an **admin password** (8-63 characters). Without one, the web UI is open to everyone on your network.
 
-   ![Setup wizard marking digit wheels and analog dials at 2x sensor zoom](images/setup-digits.png)
-3. **Dials** — analog sub-dials only: *Add dial*, drag from the pivot to
-   the rim. Set the scale optically: *Add point*, click marks on the dial
-   whose values you know (two or more), type each value and *Apply scale*.
-   If the marks can't be read, use the reading-based calibration instead
-   (needs the analog model).
-4. **Test read** — runs the pipeline once and shows every window's raw
-   value. Both slots need an uploaded model first, so upload trained ones
-   from the Maintenance section before expecting digits.
-5. **Dataset** (optional) — type what the meter reads and *Capture*: every
-   digit window's crop is labeled and kept in the browser, then
-   *Download JSON* for training (see `models/` in the same repository).
-6. **Connect** — post-processing, MQTT (Home Assistant), optional TFTP
-   image uploads, and model upload (Maintenance), none of which need the
-   camera. Enable MQTT (standalone — no TFTP server required; TFTP is
-   optional for archiving crops), then **Finish** opens the **Overview**:
-   the current and previous value, raw value, status, process/session
-   info, and the cached last frame with the windows and their values
-   drawn on it. Once configured, opening `http://<device-ip>/` from any
-   browser lands directly on Overview without waking the camera; the
-   **Setup** button in the top bar returns to the wizard.
+    The device saves and restarts into your network.
 
-   ![Overview page showing a live water meter reading](images/overview.png)
+## 3. Upload the models
 
-If a reading fails, it's almost always a window needing re-marking —
-see [Troubleshooting](troubleshooting.md).
+No model ships in the firmware. Download the two files:
 
-## 5. Wire up MQTT (standalone)
+- [Digit model](https://github.com/fabianwimberger/esp32-s3-analog-meter-reader/raw/main/models/models/digits/output/gendigits_0005_s2_q.tflite) (`gendigits_0005_s2_q.tflite`)
+- [Analog model](https://github.com/fabianwimberger/esp32-s3-analog-meter-reader/raw/main/models/models/dials/output/gendials4_s2_q.tflite) (`gendials4_s2_q.tflite`)
 
-Still on the Connect page, enable MQTT, enter your broker's host/port
-and credentials, and save. TFTP can stay disabled. The device restarts,
-connects, publishes the Home Assistant discovery configs, and then a
-reading every 60 seconds. No entry needed on the Home Assistant side —
-it shows up as the `watermeter` device, and an existing AI-on-the-edge
-meter with that identity keeps its entities.
+Open `http://<device-ip>/` (user `admin`, if you set a password). Go to step 6 **Connect**, turn on **Maintenance mode**, and upload each file into its slot. The device restarts after each upload, which also ends maintenance mode, so turn it on again before the second file.
 
-![Connect page with standalone MQTT enabled and optional TFTP disabled](images/connect-mqtt.png)
+## 4. Mark what to read
 
-## What's next
+The setup wizard shows a live view. The camera wakes with the LEDs on.
 
-- [Configuration](configuration.md) — every setting and API endpoint
-- [Hardware](hardware.md) — camera sensor options, optional RTC wiring
-- [Architecture](architecture.md) — how the pipeline actually works
+1. **Aim & rotate.** Toggle the LEDs to judge glare and switch the grid on. Rotate or mirror until the meter reads the right way round. Raise **Sensor zoom** until the digit wheels and dials fill the frame; `2×` works well on typical water meters.
+2. **Digits.** One window per digit wheel. Pick its place value (10000× down to 0.0001×, consecutive), press *Add digit* and drag a box around the wheel.
+3. **Dials.** Analog sub-dials only. Press *Add dial* and drag from the pivot to the rim. Then press *Add point*, click two or more marks whose values you know, type each value and *Apply scale*.
+4. **Test read.** Reads once and shows every window's value and confidence.
+5. **Dataset** (optional). Type what the meter reads and press *Capture* to keep labeled digit crops in the browser. *Download JSON* saves them for [training](https://github.com/fabianwimberger/esp32-s3-analog-meter-reader/tree/main/models).
+6. **Connect.** Set post-processing, MQTT and optional TFTP upload, then **Finish**.
+
+<figure markdown="span">
+  ![The setup wizard marking digit wheels and analog dials at 2x sensor zoom](images/setup-digits.webp)
+  <figcaption>Digit windows in red, dial windows in green, on an example meter image</figcaption>
+</figure>
+
+If a test read fails, a window usually needs marking again. See [Troubleshooting](troubleshooting.md).
+
+## 5. Connect MQTT
+
+On the **Connect** page, enable MQTT, enter the broker's host, port and login, and save. The device restarts, sends the Home Assistant discovery messages and then a reading every 60 seconds.
+
+<figure markdown="span">
+  ![The Connect page with MQTT enabled and TFTP upload off](images/connect-mqtt.webp)
+</figure>
+
+In Home Assistant it appears as the `watermeter` device without further setup. An existing AI-on-the-edge meter with that identity keeps its entities.
+
+**Finish** opens the **Overview** with the current and previous value, raw value, status and the last frame. From then on, `http://<device-ip>/` opens it directly; **Setup** in the top bar goes back to the wizard.
+
+<figure markdown="span">
+  ![The Overview page showing a live water meter reading](images/overview.webp)
+  <figcaption>A configured meter</figcaption>
+</figure>

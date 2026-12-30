@@ -1,43 +1,84 @@
 ---
 icon: lucide/house
+hide:
+  - navigation
+  - toc
+  - path
 ---
 
-# esp32-s3-meter
+<div class="hero" markdown>
+<div class="hero__text" markdown>
 
-Reads analog and digital utility meters on-device with an ESP32-S3
-camera and a small CNN — no cloud, no app.
+# Put your meter into Home Assistant
 
-## Why this exists
+A small ESP32-S3 camera reads the digit wheels and dials of a water, gas or electricity meter on the device itself and sends the value over MQTT. No cloud, no app, no SD card.
 
-This project is inspired by
-[AI-on-the-edge-device](https://github.com/jomjol/AI-on-the-edge-device)
-by jomjol and its community, who proved the idea: an ESP32-CAM
-photographs a meter, a tiny neural net reads the digits or needle, and
-the result goes out over MQTT. It runs on thousands of meters, and much
-of this firmware's behavior (the post-processing rules, the sin/cos
-needle encoding, refocusing the stock lens) follows what that project
-worked out first.
+[Get started](getting-started.md){ .md-button .md-button--primary }
+[How it works](architecture.md){ .md-button }
 
-`esp32-s3-analog-meter-reader` is a clean-room rewrite for the ESP32-S3, where upstream
-targets the classic ESP32 and keeps its S3 support in a test branch. It
-runs on the
-[Seeed XIAO ESP32-S3 Sense](https://www.seeedstudio.com/XIAO-ESP32S3-Sense-p-5639.html)
-as bought, needs no SD card, and is GPL-3.0-or-later licensed where upstream
-uses a non-commercial license. A matching 3D-printed
-[meter holder](https://3d.fabianwimberger.at/analog-meter-holder/) takes
-the board and three LEDs.
+</div>
+<div class="hero__media" markdown>
 
-## What it does
+<video autoplay muted loop playsinline controls poster="images/demo-poster.webp" src="images/demo.mp4" aria-label="Web UI of the device: digit wheels and dials are marked on the meter picture, a test read and the MQTT settings follow, then the Overview shows 42.7316"></video>
 
-- Drives the Sense's OV3660 camera with long night-mode exposure
-  instead of gain, and a lossless sensor zoom for small meters.
-- Runs a small CNN entirely on-device to read each marked digit or dial.
-  Images leave the device only through the live view, or TFTP upload
-  when you enable it.
-- Publishes readings to MQTT with Home Assistant autodiscovery, so the
-  device just shows up as a sensor.
-- Optionally uploads the full frame plus every ROI crop to a TFTP server
-  after every reading, and keeps time across reboots with an optional RTC.
+</div>
+</div>
 
-See [Getting Started](getting-started.md) to build and flash it, or
-[Architecture](architecture.md) for how it's actually put together.
+<div class="grid cards" markdown>
+
+-   :lucide-cpu: **Reads on the device**
+
+    ---
+
+    Small int8 CNNs for digit wheels and needle dials. Images leave the device only through its web UI, or by TFTP upload if you enable it.
+
+-   :lucide-scan: **Up to 16 windows**
+
+    ---
+
+    Draw digits and dials on a live view. Rotation, mirroring, sensor zoom and dial scales are set in the browser.
+
+-   :lucide-house: **Home Assistant ready**
+
+    ---
+
+    MQTT autodiscovery creates one device with 17 entities. A reading is published every 60 seconds.
+
+-   :lucide-shield-check: **Filters misreads**
+
+    ---
+
+    Optional gates compare each reading with the last accepted one and reject jumps and decreases.
+
+</div>
+
+## Quick start
+
+You need a [Seeed XIAO ESP32-S3 Sense](https://www.seeedstudio.com/XIAO-ESP32S3-Sense-p-5639.html) with the OV3660 camera and a USB cable.
+
+1. Open the [web installer](install/index.html) in Chrome or Edge on a desktop and flash the board.
+2. Enter your WiFi when the installer asks.
+3. Open the device's web UI, upload the two models and mark the digits and dials.
+
+[Installation](getting-started.md) has each step, and how to build from source.
+
+!!! warning "No login by default"
+
+    Anyone on your network can change settings and upload firmware. [Set a password](configuration.md#security) if others use that network.
+
+## A closer look
+
+=== "Overview"
+
+    ![The Overview page with value, previous value, raw value, status and the last camera frame](images/overview.webp)
+
+=== "Setup"
+
+    ![The setup wizard marking five digit wheels and four dials on the live view](images/setup-digits.webp)
+
+=== "MQTT"
+
+    ![The Connect page with MQTT enabled and TFTP upload off](images/connect-mqtt.webp)
+
+<p class="fine">The pictures show an example meter image.</p>
+<p class="fine">The meter holder is a printable part: <a href="https://3d.fabianwimberger.at/analog-meter-holder/">analog meter holder</a>.</p>
