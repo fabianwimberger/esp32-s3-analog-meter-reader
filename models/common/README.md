@@ -6,11 +6,8 @@ Shared utilities used by both model families.
   steps/degrees), resize to the model input via `resize.py`.
 - `resize.py` - numpy port of the firmware resize (`firmware_resize2` = stb_image_resize2
   v2.18) - see "Resize filter" below.
-- `augmentation.py` - shared RandomZoom/Rotation/Contrast/Brightness pipeline, plus the
-  photometric-only variant for digits and angle-aware rotation for dials.
-- `tflite_export.py` - float + int8 export. Fixed-batch-size conversion (avoids a dynamic-batch op
-  incompatibility - see `environment.md`), dense-layer per-channel-quantization workaround for ESP32,
-  output-shape verification against the firmware's 2/11-output contract.
+- `torch_train.py` - shared training pieces: device setup, augmentation on the GPU, epoch loop.
+- `torch_export.py` - int8 TFLite export that stays inside the firmware's op list.
 - `naming.py` - `<type>_<version>_<size>[_q].tflite` filename convention (parse/build).
 - `cli.py` - shared `train.py` argparse scaffolding (`--version`, `--size`, `--data-dir`, ...).
 - `scale100.py` - 0-100 sin/cos encoding and decode for the dial family.
@@ -18,7 +15,6 @@ Shared utilities used by both model families.
   deleting it): all crops of one shot stay on one side.
 - `evaluate.py` - firmware-faithful decode + accuracy metrics for both output shapes
   (2 = dial angle, 11 = digit class).
-- `gpu.py` - `set_memory_growth` so TF doesn't preallocate all VRAM for these tiny models.
 
 ## Resize filter
 

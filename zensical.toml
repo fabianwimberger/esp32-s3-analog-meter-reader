@@ -1,40 +1,51 @@
 [project]
 site_url = "https://fabianwimberger.github.io/esp32-s3-analog-meter-reader/"
-site_name = "esp32-s3-analog-meter-reader"
+site_name = "ESP32-S3 analog meter reader"
 site_description = "Reads analog and digital utility meters on-device with an ESP32-S3 camera and small CNNs."
 repo_url = "https://github.com/fabianwimberger/esp32-s3-analog-meter-reader"
 repo_name = "fabianwimberger/esp32-s3-analog-meter-reader"
 edit_uri = "edit/main/firmware/docs/"
 docs_dir = "firmware/docs"
 site_dir = "site"
+copyright = "GPL-3.0-or-later. Made by <a href=\"https://fabianwimberger.at\">Fabian Wimberger</a>"
+extra_css = ["stylesheets/kennfarbe.css", "stylesheets/project.css"]
 
 nav = [
   { "Home" = "index.md" },
-  { "Getting Started" = "getting-started.md" },
-  { "Hardware" = "hardware.md" },
-  { "Configuration" = "configuration.md" },
-  { "Architecture" = "architecture.md" },
-  { "Troubleshooting" = "troubleshooting.md" },
+  { "Get started" = [ { "Installation" = "getting-started.md" }, { "Hardware" = "hardware.md" } ] },
+  { "Guide" = [ { "How it works" = "architecture.md" }, { "Settings" = "configuration.md" }, { "HTTP API" = "api.md" } ] },
+  { "Help" = [ { "Troubleshooting" = "troubleshooting.md" } ] },
+  { "Project" = [
+    { "Security" = "project/security.md" },
+    { "Licenses" = "project/licenses.md" },
+    { "Changelog" = "https://github.com/fabianwimberger/esp32-s3-analog-meter-reader/releases" },
+  ] },
 ]
 
 [project.theme]
 language = "en"
+font = false
 features = [
   "content.action.edit",
-  "content.action.view",
+  "content.code.annotate",
   "content.code.copy",
-  "content.code.select",
+  "content.tabs.link",
+  "content.tooltips",
   "navigation.footer",
   "navigation.indexes",
   "navigation.instant",
   "navigation.instant.prefetch",
-  "navigation.path",
   "navigation.sections",
+  "navigation.tabs",
+  "navigation.tabs.sticky",
   "navigation.top",
   "navigation.tracking",
   "search.highlight",
   "toc.follow",
 ]
+
+[project.theme.icon]
+logo = "lucide/gauge"
 
 [[project.theme.palette]]
 media = "(prefers-color-scheme)"
@@ -44,12 +55,16 @@ toggle.name = "Switch to light mode"
 [[project.theme.palette]]
 media = "(prefers-color-scheme: light)"
 scheme = "default"
+primary = "custom"
+accent = "custom"
 toggle.icon = "lucide/sun"
 toggle.name = "Switch to dark mode"
 
 [[project.theme.palette]]
 media = "(prefers-color-scheme: dark)"
 scheme = "slate"
+primary = "custom"
+accent = "custom"
 toggle.icon = "lucide/moon"
 toggle.name = "Switch to system preference"
 
@@ -57,9 +72,24 @@ toggle.name = "Switch to system preference"
 icon = "fontawesome/brands/github"
 link = "https://github.com/fabianwimberger/esp32-s3-analog-meter-reader"
 
+[project.plugins.search]
+[project.plugins.glightbox]
+
 [project.markdown_extensions]
+abbr = {}
 admonition = {}
+attr_list = {}
+def_list = {}
+md_in_html = {}
+tables = {}
 toc.permalink = true
+pymdownx.blocks.caption = {}
+pymdownx.details = {}
+pymdownx.inlinehilite = {}
+pymdownx.keys = {}
+pymdownx.snippets = {}
+pymdownx.tabbed.alternate_style = true
+pymdownx.tabbed.combine_header_slug = true
 pymdownx.emoji.emoji_generator = "zensical.extensions.emoji.to_svg"
 pymdownx.emoji.emoji_index = "zensical.extensions.emoji.twemoji"
 pymdownx.highlight.anchor_linenums = true

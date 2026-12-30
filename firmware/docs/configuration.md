@@ -2,425 +2,149 @@
 icon: lucide/sliders-horizontal
 ---
 
-# Configuration
+# Settings
 
-All runtime configuration is stored as JSON in NVS (see
-[Architecture](architecture.md)) and set through the device's own HTTP
-API — there's no config file to edit by hand. The web UI at
-`http://<device-ip>/` drives all of it. Auth is off by default; once a
-password is set, every endpoint below except first-boot `POST /setup`
-requires HTTP Basic Auth (username `admin`).
+Everything is set in the web UI at `http://<device-ip>/`; there is no file to edit. The settings are stored on the device as JSON in NVS. The [HTTP API](api.md) offers the same through requests.
 
-## WiFi setup
+## Security
 
-**`POST /setup`** — only reachable while the device runs its own
-SoftAP.
+The web UI is open by default. On the **Connect** page, **Require a password** with 8-63 characters protects every page and request with HTTP Basic auth (user `admin`). Clearing it opens the UI again. Neither needs a restart.
 
-```json
-{"ssid": "my-network", "wifi_password": "...", "admin_password": "optional, 8-63 chars"}
-```
+!!! warning "Plain HTTP"
 
-**`GET /scan`** — also setup-AP only: the visible networks, strongest
-first, for the setup page's list:
-`[{"ssid": "my-network", "rssi": -47, "secure": true}]`.
+    The password travels unencrypted. Use the device only on a network you trust.
 
-On first boot `POST /setup` is unauthenticated and `admin_password` is
-optional:
-empty leaves the web UI open, otherwise it becomes the Basic Auth
-password. On the fallback access point (the configured network didn't
-connect within 2 minutes) it requires Basic Auth when a password is set,
-and an empty `admin_password` keeps the existing one rather than
-dropping it; every setting except the WiFi credentials is kept. Either
-way the device saves and restarts into normal (STA) mode.
+A forgotten password means erasing the flash, see [Troubleshooting](troubleshooting.md#i-forgot-the-admin-password).
 
-## Auth
+## WiFi
 
-**`POST /auth/set`**
+WiFi is set during [installation](getting-started.md#2-set-up-wifi), over USB or through the device's own access point. [How it works](architecture.md#wifi-at-start-up) shows what happens when the network is not there.
 
-```json
-{"enabled": true, "password": "8-63 chars"}
-```
+## Camera view
 
-Turns the password on or off without a reboot (the check loads config per
-request). `enabled: false` clears it and leaves the whole UI open, which
-is the default. Already behind `check_auth`, so once a password is set
-you need it to change or clear it.
+| Setting | What it does |
+|---|---|
+| LEDs | Switches the lights while you look. The camera switches them again on its next wake or sleep |
+| Rotation | Degrees clockwise, applied after mirroring |
+| Mirror | Flips the image left to right, for a reflected view |
+| Sensor zoom | 1×, 1.28×, 2×, 2.56×, 3.2× or 6.4×, with arrows to move the window |
 
-## Live view and camera power
+Zoom crops the sensor, so it never scales up. 1× is the full 2048×1536 sensor scaled down to 1600×1200; 1.28× is a native 1600×1200 crop and sharper; 2×, 2.56×, 3.2× and 6.4× are native 1024×768, 800×600, 640×480 and 320×240 windows. Mark the windows again after changing zoom.
 
-The camera is off between readings. The web UI's live view wakes it with
-the LEDs on and then polls **`GET /capture`** (a single JPEG) three times
-a second while the page is open, until 10 minutes pass. Setup requests
-keep the camera awake 30 s afterwards, so clicks don't each wait for the
-~4 s wake-up.
+The live view shows 3 pictures a second and pauses after about 10 minutes.
 
-**`POST /led/set`** — `{"on": true|false}` toggles the illumination LEDs
-by hand. Setup-only: the camera's power state owns the LEDs and
-re-decides on its next wake or sleep.
+## Reading windows
 
-## Rotation and reading windows
+Up to 16 windows, digits and dials together, each 4 to 2048 pixels wide and high.
 
-**`POST /rois/set`** — saves the rotation, mirror, the decimal position
-and the reading windows (ROIs) together.
+| Setting | What it does |
+|---|---|
+| Place value | The window's position: 10×, 1×, 0.1× and so on. Places must be consecutive, and the decimal point follows from them |
+| Scale (dials) | Start and end angle and value, and the direction. Equal angles mean a full turn |
+| Scale points (dials) | Marks you click on the dial. Two set the scale; more are interpolated between, which corrects uneven spacing |
+| Decimal places (dials) | 0, 1 or 2 more places from this dial. It then is the lowest position, and windows below it are ignored |
+| Preview | The window's crop, and what the model sees |
 
-```json
-{
-  "rotation": 3.0,
-  "mirror": false,
-  "decimals": 4,
-  "rois": [
-    {"name": "dig1", "type": "digit", "x": 266, "y": 120, "w": 18, "h": 32},
-    {"name": "ana1", "type": "analog", "x": 172, "y": 238, "w": 80, "h": 80,
-     "min_angle": 0, "max_angle": 0, "min_value": 0, "max_value": 10, "ccw": false}
-  ]
-}
-```
+Make a dial window square and centered on the needle's pivot; dragging from pivot to rim does that. A dial above another dial takes the digit that fits the one below it.
 
-- `mirror` — flips the camera frame left-right (mirrored/reflected
-  image) before anything else.
-- `rotation` — degrees, clockwise, applied after the mirror. All
-  coordinates are in this mirrored and rotated view.
-- `rois` — up to 16, most significant position first. Any size from 4
-  to 2048 px: each crop is rotated bilinearly and resized to
-  its model's input with stb_image_resize2 (Mitchell down, Catmull-Rom
-  up). Names become the TFTP file suffix.
-- Analog windows should be square and centered on the needle's pivot.
-  The model returns the needle angle in degrees (0 = up, clockwise);
-  `min_angle`/`max_angle` are where the scale starts and ends (equal =
-  full turn), `min_value`/`max_value` what it reads there, `ccw` for
-  counterclockwise dials. A 0–10 utility dial is `0, 0, 0, 10`; a gauge
-  from 0 at 7:30 to 200 at 4:30 is `225, 135, 0, 200`. A needle in the
-  dead zone of a partial scale snaps to the nearer end. The web UI sets
-  these optically: **Add point** and click marks on the dial whose
-  values you know (two or more; a middle point fixes the direction on
-  sweeps wider than half a turn) — no model needed. Alternatively
-  **Add dial**'s reading-based calibration reads the needle angle (via
-  `GET /roi/angle`) while you type what the gauge shows, at two
-  different needle positions. Clicking more than two scale points
-  stores them as intermediate `scale_points` and the firmware
-  interpolates piecewise between all of them (two-point linear when
-  none are stored), which corrects mark-spacing distortion across the
-  dial face.
-- `decimals` — how many of the last positions are after the decimal
-  point. A dial above another dial takes the digit consistent with the
-  one below it; the lowest position keeps its fraction. A single analog
-  window reads its mapped value directly.
-- Analog `decimals` (per-dial, optional, 0–2, default off) — fractional
-  decimal places this dial itself contributes beyond its place value.
-  The highest-place dial with `decimals` > 0 becomes the least
-  significant reading position: windows below it are ignored, and the
-  published precision becomes that dial's places plus its own decimals
-  (a single gauge at 1× with `decimals: 2` publishes two places). Off by
-  default, so existing digit+sub-dial meters are unchanged.
+!!! note "Saving windows resets the previous value"
 
-**`GET /config`** — the current rotation, decimals, ROIs,
-post-processing settings and the non-secret MQTT/TFTP fields,
-for the UI.
+    The stored last reading is cleared, because it belonged to the old geometry.
 
-**`GET /roi/preview?i=<index>&resized=<0|1>`** — JPEG of saved window
-`index` from a fresh frame: its native crop, or resized to what its
-model sees.
+??? info "Calibrating a dial from a reading"
 
-**`GET /roi/angle?i=<index>`** — reads saved window `index` from a fresh
-frame and returns the model's raw output and confidence
-(`{"angle": 123.4, "confidence": 0.93}`), used by the 2-point dial
-calibration. Dial windows only (`400` otherwise). Unlike `/classify`
-it does not touch the last-reading state, so calibration captures
-can't perturb post-processing.
-
-## Sensor zoom
-
-**`POST /camera/zoom`** — `{"zoom": 2.0, "x": 0.5, "y": 0.5}` crops the
-camera to a 4:3 window, like AI-on-the-edge-device. The sensor is set to
-a smaller framesize (so the DMA matches) and `set_res_raw` windows the
-active area to exactly that size, output bit-for-bit (no upscaling).
-`x`/`y` (0..1, default 0.5 = centered) move the window across the full
-frame. Step values map to standard 4:3 sizes — 1× is the full 2048×1536
-array downscaled to UXGA, **1.28× is a native 1600×1200 crop (lossless,
-sharper than 1×)**, and 2× / 2.56× / 3.2× / 6.4× are native 1024×768 /
-800×600 / 640×480 / 320×240 windows (XGA / SVGA / VGA / QVGA) — so zooming
-never upscales and shrinks the decode buffer. It's applied when the camera
-next powers up, and it changes the view geometry: re-mark the windows
-after changing it.
+    If you cannot read the dial's marks, open **Or calibrate from a reading**. Capture the needle angle at two different positions, type what the gauge shows each time and apply. This needs the analog model.
 
 ## Post-processing
 
-**`POST /postprocess/set`** — gates each reading against the last
-accepted one. Only that single value is kept (in NVS), never a history.
-All gates default off; changes take effect on the next read.
+Each reading is compared with the last accepted one. Only that value is kept, never a history. A rejected read publishes the previous value, gives the reason in the `error` entity and leaves the baseline as it is. Everything is off by default, and changes apply to the next read.
 
-```json
-{
-  "use_previous": true,
-  "check_digit_increase": true,
-  "allow_negative_rate": false,
-  "max_rate": 0.05,
-  "change_rate_threshold": 0.02,
-  "pre_value_age_s": 720
-}
-```
-
-- `check_digit_increase` — rollover check: a higher digit may only step
-  up once the position below it crossed 9→0. 117.5 cannot become 118.5
-  while the tenths still read .5, and a missed step-up is corrected
-  (117.0 becomes 118.0 when the tenths did roll over).
-- `use_previous` — reject a change larger than `max_rate` (0 = off) and
-  a decrease unless `allow_negative_rate`; changes within
-  `change_rate_threshold` (0 = off) keep the previous value, damping
-  last-digit jitter. A mid-roll "N" digit is also filled from the
-  previous reading's digit at that position.
-- `pre_value_age_s` — discard a stored reading older than this at
-  startup (0 = never), e.g. after the device sat powered off.
-
-A rejected read keeps the previous value: that is what MQTT publishes,
-with the reason in the `error` entity, and the baseline does not move.
-The full state is in `GET /classify` (`accepted`, `postprocess`,
-`raw_value`).
-
-**`POST /prevalue/set`** — `{"value": 117.3}` seeds the previous/last
-accepted reading by hand (the Overview's *Previous value* field), e.g.
-the meter's value at install, so the first reading is gated against a
-real baseline instead of starting from nothing. Persisted like an
-accepted reading.
-
-## MQTT (standalone readings)
-
-MQTT is the primary output — the device works completely standalone with
-MQTT enabled and TFTP disabled (no TFTP server or extra infrastructure
-needed).
-
-**`POST /mqtt/set`**
-
-```json
-{
-  "enabled": true,
-  "host": "192.168.1.10",
-  "port": 1883,
-  "username": "",
-  "password": "",
-  "meter_type": "water",
-  "unit": ""
-}
-```
-
-`host` and `port` (1–65535) are only required when `enabled` is `true` —
-setting `enabled: false` disables MQTT even with an empty host. An empty
-`password` keeps the stored one. `meter_type` is the one
-parameter that tells Home Assistant what the reading is, so it lands in
-the Energy/Water/Gas dashboard with long-term statistics without any
-manual entity setup:
-
-| `meter_type` | `device_class` | `state_class` | default unit |
+| UI label | API field | Default | Effect |
 |---|---|---|---|
-| `water` (default) | `water` | `total_increasing` | `m³` |
+| Compare with the last reading and reject jumps/regressions | `use_previous` | off | Turns on the three settings below. Also fills a half-turned "N" digit from the last reading |
+| Check digit increase consistency (rollover) | `check_digit_increase` | off | A digit may only step up once the position below it passed from 9 to 0 |
+| Allow negative rates | `allow_negative_rate` | off | Accepts a lower value than last time |
+| Max change per read | `max_rate` | 0 (off) | Rejects a larger change |
+| Ignore changes below | `change_rate_threshold` | 0 (off) | Keeps the previous value for changes up to this size |
+| Discard a stored reading older than (seconds) | `pre_value_age_s` | 0 (never) | An older stored value is not compared; the next reading becomes the new baseline |
+
+The rollover check corrects the value instead of rejecting it: 117.5 does not become 118.5 while the tenths still read .5, and a missed step is added (117.0 becomes 118.0 when the tenths did roll over).
+
+On the Overview, **Previous value** seeds the baseline by hand, for example with the meter's value at installation.
+
+## MQTT
+
+| Setting | Default | Notes |
+|---|---|---|
+| Enabled | off | Needs a broker host |
+| Broker host, port | port 1883 | Plain `mqtt://`, no TLS |
+| Username, password | empty | An empty password keeps the stored one |
+| Device name | `watermeter` | 1-24 characters of `a-z`, `0-9`, `-`, `_`. Sets the Home Assistant device, the topic prefix and the DHCP host name. Give a second meter its own name |
+| Meter type | water | Sets the device class and statistics |
+| Unit override | from meter type | `m3` and `ft3` become `m³` and `ft³` |
+
+Saving restarts the device. The meter type files the reading under Home Assistant's Water, Gas or Energy dashboard with long-term statistics.
+
+| Meter type | `device_class` | `state_class` | Unit |
+|---|---|---|---|
+| `water` | `water` | `total_increasing` | `m³` |
 | `gas` | `gas` | `total_increasing` | `m³` |
 | `energy` | `energy` | `total_increasing` | `kWh` |
 | `power` | `power` | `measurement` | `W` |
-| `none` | — | `measurement` | — |
+| `none` | none | `measurement` | none |
 
-`unit` is an optional override of the default unit; ASCII `m3`/`ft3` are
-normalized to Home Assistant's `m³`/`ft³`. The device publishes one
-retained topic per value under `watermeter/` — the topic scheme, the
-`unique_id`s (`watermeter-<metric>`) and the Home Assistant device
-(`watermeter`, model `Meter Digitizer`) of an AI-on-the-edge meter
-digitizer. An existing installation therefore keeps its device and its
-17 entities (`value`, `raw`, `error`, `timestamp`, `json`, the two
-rates, `uptime`, `freeMem`, `wifiRSSI`, `CPUtemp`, `interval`, `IP`,
-`MAC`, `hostname`, `fwVersion`, `status`) instead of getting a second
-one. `value` carries `meter_type`'s device class, state class and unit;
-discovery also carries an `origin` block naming the firmware.
+### Topics
 
-Every read republishes all values while the broker is connected: the
-accepted value, the previous one when post-processing rejected the read,
-or the last accepted value when the windows didn't compose into a
-reading. `watermeter/main/error` reports what each read did, e.g.
-`N filled - Read: 11N.432 - Published: 117.432`, `Rollover - Read:
-118.432 - Published: 117.432`, `Neg. Rate - Read: 11.432 - Published:
-117.2932`, or `no error` when nothing fired. `watermeter/status` is
-`connected`, and the retained last will sets it to `disconnected`, so
-Home Assistant marks the entities unavailable when the device drops off.
-`watermeter/main/changeabsolut` carries the delta since the last
-accepted reading (it has no entity of its own). Saving restarts the
-device.
+All topics are retained and start with the device name, `watermeter` by default. This is the scheme of an AI-on-the-edge-device meter, so an existing Home Assistant installation keeps its device and its 17 entities.
 
-| Topic | Retained payload |
+| Topic | Payload |
 |---|---|
-| `watermeter/main/value` | Accepted (or last accepted) reading |
-| `watermeter/main/raw` | Raw composed reading, including mid-roll `N` |
-| `watermeter/main/error` | Post-processing status (`no error` or reason) |
-| `watermeter/main/timestamp` | ISO-8601 UTC timestamp of the reading |
-| `watermeter/main/json` | Combined JSON summary |
-| `watermeter/main/changeabsolut` | Delta since last accepted reading |
-| `watermeter/main/rate_per_time_unit` | Rate per hour |
-| `watermeter/main/rate_per_digitization_round` | Delta per round |
-| `watermeter/status` | `connected` (LWT: `disconnected`) |
+| `watermeter/main/value` | Accepted, or last accepted, reading |
+| `watermeter/main/raw` | Reading as read, with a half-turned digit as `N` |
+| `watermeter/main/error` | `no error`, or what happened |
+| `watermeter/main/timestamp` | Time of the last accepted reading (ISO 8601, UTC) |
+| `watermeter/main/json` | Summary: `value`, `raw`, `pre`, `error`, `rate`, `timestamp` |
+| `watermeter/main/changeabsolut` | Change since the last accepted reading (no entity) |
+| `watermeter/main/rate_per_time_unit` | Change per hour |
+| `watermeter/main/rate_per_digitization_round` | Change per read |
+| `watermeter/status` | `connected`, or `disconnected` as last will |
 | `watermeter/{uptime,freeMem,wifiRSSI,CPUtemp,interval,IP,MAC,hostname,fwVersion}` | Device diagnostics |
 
-## TFTP image upload (optional)
+The `error` entity reads like `N filled - Read: 11N.432 - Published: 117.432` or `Neg. Rate - Read: 11.432 - Published: 117.2932`. Discovery messages go to `homeassistant/sensor/watermeter/<metric>/config`, with the `unique_id` `watermeter-<metric>` the device model `Meter Digitizer` and an `origin` block naming the firmware.
 
-Off by default and not required for standalone MQTT deployments. When
-disabled, the firmware skips per-window JPEG encoding on periodic reads.
+## TFTP image upload
 
-**`POST /tftp/set`**
+Optional and off by default. After each periodic reading, the device uploads the full frame and every window's crop, for example to collect training pictures.
 
-```json
-{
-  "enabled": true,
-  "host": "192.168.1.10",
-  "port": 69,
-  "remote_dir": "meters"
-}
-```
+| Setting | Default | Notes |
+|---|---|---|
+| Enabled | off | Needs a server host |
+| Server host, port | port 69 | |
+| Remote directory | empty | Relative to the TFTP root; must already exist |
 
-`host` and `port` (1–65535) are only required when `enabled` is `true`.
+!!! warning "No login, no encryption"
 
-After every successful reading, the device uploads via TFTP write
-requests (plain UDP: no login, no encryption — LAN only) the full
-camera frame exactly as captured and every window's crop at its native
-size after rotation, before the resize to the model — the
-same kind of image AI-on-the-edge-device logs per ROI. The server is
-just a store; the device writes the images and does nothing else with
-them. They land as
-`<remote_dir>/<device-id>_<unixtime>_<seq>_full.jpg` for the frame and
-`<remote_dir>/<read>_<window name>_<device-id>_<unixtime>_<seq>.jpg` for each
-crop, relative to the server's TFTP root. The reading leads the crop's name
-because that is its label: digits as `0`-`9` or `N`, dials as the value with
-one decimal (`5.9_ana2_...`), the same convention the AI-on-the-edge log used,
-so a folder of crops is a labelled dataset without a second file. The server
-must allow writes and the directory must already exist (e.g.
-`tftpd-hpa --create`; dnsmasq's built-in TFTP is read-only). Uploads
-are best-effort. Saving restarts the device. Like MQTT, enabling TFTP
-also starts the autonomous 60s read cycle.
+    TFTP is plain UDP. Use it on your own network only.
 
-## Maintenance mode and model update
+The server must allow writes (`tftpd-hpa --create`; dnsmasq's built-in TFTP is read-only). Uploads are best-effort: a failure only logs a warning. Saving restarts the device. Enabling TFTP also starts the 60-second read cycle.
 
-**`POST /maintenance/set`**
+Files are named `<remote_dir>/<device-id>_<unixtime>_<seq>_full.jpg` and `<remote_dir>/<read>_<window>_<device-id>_<unixtime>_<seq>.jpg`. `<read>` is the window's result: `0`-`9` or `N` for digits, one decimal for dials (`5.9_ana2_...`). Crops are saved at their native size after rotation.
 
-```json
-{"enabled": true}
-```
+## Maintenance and models
 
-Suspends readings: the periodic task idles and `GET /classify`
-answers 503. Required before a model upload. RAM-only — any reboot
-returns to normal mode.
+**Maintenance mode** suspends readings so that flash can be written. A restart always ends it.
 
-**`POST /model/update?slot=<digit|analog>`** — raw `.tflite` bytes as
-the request body (not JSON).
+With maintenance mode on, pick the slot (**digit** or **analog**), choose a `.tflite` file and upload. The device restarts and loads it, and `GET /info` shows the result. A bad upload never needs a serial flash. A wrong file is refused before anything is erased; a file that writes but does not load is reported and skipped, so upload a fixed one.
 
-```bash
-curl -u admin:<password> --data-binary @dials_0002_s3_q.tflite \
-  "http://<device-ip>/model/update?slot=analog"
-```
+??? info "What a model must look like"
 
-The file is streamed into the slot (16-byte length header + bytes,
-header written last), checked for the `TFL3` identifier, and the device
-reboots. At boot each slot's model is memory-mapped, verified as a
-flatbuffer, loaded and checked against the slot's contract; if that
-fails the device logs why and runs without it, and `GET /info` shows it
-as rejected. A bad upload is recovered by uploading again, never by
-reflashing. The uploaded file must:
-
-- fit its flash slot (768KB digit, 1.75MB analog)
-- take input `[1, H, W, 1 or 3]`, int8 or float32,
-  fed raw 0–255 pixel values — put any normalization inside the model
-- digit slot: exactly 11 outputs (0–9 + "N"); dial slot: exactly 2
-  outputs (sin, cos). Logits are fine.
-- use only these ops: `Conv2D`, `DepthwiseConv2D`, `MaxPool2D`,
-  `AveragePool2D`, `Mean`, `FullyConnected`, `Softmax`, `Reshape`,
-  `Pack`, `StridedSlice`, `Shape`, `Add`, `Mul`, `Pad`,
-  `Concatenation`, `Quantize`, `Dequantize`, `Logistic`, `Relu`,
-  `Relu6`, `LeakyRelu`, `HardSwish`
-
-Each model's tensor arena is sized to exactly what it needs, in PSRAM.
+    - Fits its slot: 768 KB digit, 1.75 MB analog
+    - Input `[1, H, W, 1 or 3]`, int8 or float32, raw 0-255 pixel values; put any normalization inside the model
+    - Digit slot: 11 outputs (0-9 and "N"). Analog slot: 2 outputs (sin, cos). Logits are fine
+    - Only these operations: `Conv2D`, `DepthwiseConv2D`, `MaxPool2D`, `AveragePool2D`, `Mean`, `FullyConnected`, `Softmax`, `Reshape`, `Pack`, `StridedSlice`, `Shape`, `Add`, `Mul`, `Pad`, `Concatenation`, `Quantize`, `Dequantize`, `Logistic`, `Relu`, `Relu6`, `LeakyRelu`, `HardSwish`
 
 ## Firmware update (OTA)
 
-**`POST /ota`** — a raw app image (the `.bin` from `idf.py build`, not
-the merged factory image) as the request body. Requires maintenance mode.
+With maintenance mode on, upload the app image `build/esp32-s3-meter.bin` (not a merged factory image). It is written to the spare slot and the device restarts into it.
 
-```bash
-curl -u admin:<password> --data-binary @build/esp32-s3-meter.bin \
-  "http://<device-ip>/ota"
-```
-
-The image streams into the app slot that is not running, then the device
-reboots into it. The bootloader keeps it only if the new firmware gets far
-enough to serve the web UI (it marks itself valid in `app_main`);
-otherwise the next reset rolls back to the previous image. `GET /info`
-reports the running slot as `partition` (`ota_0` or `ota_1`). The endpoint
-only exists once the two-slot partition table has been flashed over
-serial.
-
-## Reading the device
-
-**`GET /classify`** — runs a reading right now.
-
-```json
-{
-  "value": 123.4567,
-  "raw_value": 124.4567,
-  "raw_text": "12N.4567",
-  "accepted": false,
-  "postprocess": "rate_too_high",
-  "error": "Rate too high - Read: 124.4567 - Published: 123.4567",
-  "confidence": 0.94,
-  "rois": [
-    {"name": "dig1", "type": "digit", "raw": 1.0, "value": 1.00, "confidence": 0.99},
-    {"name": "ana1", "type": "dial", "raw": 256.7, "value": 7.13, "confidence": 0.97}
-  ]
-}
-```
-
-`value` is `null` when a digit is mid-roll ("N") and there is no
-previous reading to fill it from. `raw` is the model's output — the
-digit, or the needle angle in degrees — and `value` what the window
-contributes after its scale. `confidence` is the lowest window's.
-`409` means no windows are saved or
-a window's model is missing.
-
-`raw_text` is the reading as read with any "N" kept (`11N.432`);
-`raw_value` is the composed value before post-processing; `postprocess`
-is why it was rejected (or `accepted`/`baseline`/`unchanged`) and `error`
-the same one-line status the HA `error` entity shows. On a rejection
-`value` is the last accepted reading.
-
-**`GET /last_frame`** — returns the full-frame JPEG cached in PSRAM from
-the most recent read (`200 image/jpeg`), or `204 No Content` before the
-first read since boot. Never wakes the camera or blocks on an in-flight
-read; used by the Overview page for instant initial display.
-
-**`GET /status`** — the Overview's data: the last completed read (no
-camera wake, never blocks on an in-flight read), the reading before it,
-and cheap system info.
-
-```json
-{
-  "has_read": true,
-  "value": 117.3642, "previous_value": 117.3642, "raw_value": 117.3643,
-  "raw_text": "0011N.3643", "value_valid": true, "accepted": true,
-  "error": "no error", "postprocess": "accepted", "precision": 4,
-  "confidence": 0.97,
-  "read_at": 1789228564, "rounds": 113,
-  "rois": [ "...as in /classify..." ],
-  "maintenance": false,
-  "uptime_s": 20159, "heap_internal": 63124, "heap_psram": 7336876,
-  "rssi": -50, "cpu_temp_c": 54.0
-}
-```
-
-`has_read` is false before the first successful read and the value
-fields are then `null`. `previous_value` is the post-processing baseline:
-the last accepted reading, or the one seeded with `POST /prevalue/set`
-(`null` when there is none). `read_at` is Unix seconds (`0` with no
-clock). `rssi`/`cpu_temp_c` are omitted when unavailable.
-
-**`GET /info`** — detected sensor, running app slot and the active models.
-
-```json
-{"sensor": "OV3660", "partition": "ota_0",
- "models": {"digit": {"source": "uploaded", "width": 30, "height": 48}, "analog": {"source": "none"}}}
-```
-
-A model's `source` is `uploaded`, `none`, or `none (uploaded model rejected)`.
-Once the camera has run, an `exposure` object adds the last
-auto-exposure state (`rows`, `vts_rows`, `gain_x`, `night_mode`).
+The new firmware is kept only once its web server has started; otherwise the next reset returns to the previous image. `GET /info` reports the running slot (`ota_0` or `ota_1`). OTA needs the two-slot partition table, which is written by a serial flash.
