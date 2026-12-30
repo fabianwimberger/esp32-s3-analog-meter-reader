@@ -47,6 +47,11 @@ Up to 16 windows, digits and dials together, each 4 to 2048 pixels wide and high
 
 Make a dial window square and centered on the needle's pivot; dragging from pivot to rim does that. A dial above another dial takes the digit that fits the one below it.
 
+<figure markdown="span">
+  ![The Overview page of a pressure gauge: a green box around the dial and the value 2.26](images/pressure-gauge.webp)
+  <figcaption>One dial window with scale points at 1, 2 and 3 bar reads a pressure gauge</figcaption>
+</figure>
+
 !!! note "Saving windows resets the previous value"
 
     The stored last reading is cleared, because it belonged to the old geometry.
