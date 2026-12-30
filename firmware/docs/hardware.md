@@ -73,12 +73,8 @@ Bare LEDs, or LEDs you want at full brightness from 5V, need a
 logic-level N-MOSFET (e.g. AO3400A) per LED — a white LED needs ~3V,
 which a 3.3V GPIO can't reliably supply with a series resistor:
 
-```
-5V ── resistor ── LED ── drain   MOSFET   source ── GND
-                                   gate
-GPIO (D0/D1/D3) ── 100Ω ───────────┤
-                                   └── 100kΩ ── GND   (keeps the LED off while the pin floats at reset)
-```
+![Circuit: 5V through a resistor and the LED to the drain of an N-channel MOSFET, source to GND. The GPIO drives the gate through 100 Ω, and 100 kΩ from the gate to GND keeps the LED off at reset](images/led-circuit-light.svg#only-light)
+![Circuit: 5V through a resistor and the LED to the drain of an N-channel MOSFET, source to GND. The GPIO drives the gate through 100 Ω, and 100 kΩ from the gate to GND keeps the LED off at reset](images/led-circuit-dark.svg#only-dark)
 
 Size the resistor for the LED's current, e.g. (5V − 3.1V) / 20mA ≈
 100Ω for a white 20mA LED. Take 5V from the XIAO's 5V pin (USB VBUS).
